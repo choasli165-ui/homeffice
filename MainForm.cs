@@ -35,6 +35,14 @@ namespace Suye {
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=2400};
     MemoryStream export;
     bool closing,ready,allowQuit;
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+    void SetTheme(bool dark) {
+      int enabled=dark?1:0;
+      DwmSetWindowAttribute(Handle,20,ref enabled,sizeof(int));
+      BackColor=dark?Color.FromArgb(20,26,24):Color.White;
+      view.DefaultBackgroundColor=BackColor;
+    }
     CoreWebView2 Core { get{return view.CoreWebView2;} }
 
     public MainForm(string[] args) {
@@ -114,6 +122,7 @@ namespace Suye {
               Send(new{action="ready",office=Conversion.IsAvailable});
               foreach(string path in arguments)Open(path,"");break;
             case "title": Text=(arg.Length>0?Path.GetFileName(arg)+"  —  ":"")+"素页办公";break;
+            case "theme": SetTheme(arg=="dark"); break;
             case "open": Pick(arg,Get(data,"intent"));break;
             case "drop": foreach(var path in dropped)Open(path,"");break;
             case "recent": Open(arg,Get(data,"intent"));break;

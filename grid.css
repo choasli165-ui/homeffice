@@ -1,53 +1,80 @@
 .grid-view {
   position:absolute; inset:0; display:flex; flex-direction:column; min-width:0;
-  background:white; color:#20312d; font:13px "Segoe UI","Microsoft YaHei UI",sans-serif;
-  --gv-line:#e2e8e6; --gv-axis:#f5f7f6; --gv-ink:#14775f; --gv-on:#e6f3ee;
+  background:var(--bg); color:var(--ink); font:13px "Segoe UI","Microsoft YaHei UI",sans-serif;
+  --gv-axis-line:color-mix(in srgb,var(--line),var(--faint) 14%);
+  --gv-handle:color-mix(in srgb,var(--faint) 32%,var(--line));
   font-variant-numeric:tabular-nums; text-align:left; user-select:none;
 }
 .grid-view * { box-sizing:border-box }
 .grid-view .gv-bar, .grid-view .gv-footer { display:flex; align-items:center; flex:none }
-.grid-view .gv-bar { height:36px; border-bottom:1px solid var(--gv-line) }
+.grid-view .gv-bar { height:38px; border-bottom:1px solid var(--line); background:var(--card) }
 .grid-view .gv-address {
-  display:block; width:90px; text-align:center; color:var(--gv-ink);
-  font-weight:600; border-right:1px solid var(--gv-line); flex:none;
+  width:94px; text-align:center; color:var(--pine-ink); font-weight:600;
+  border-right:1px solid var(--line); flex:none; font-size:13px;
 }
-.grid-view .gv-value { white-space:pre; padding:0 14px; overflow:auto; scrollbar-width:none; cursor:text; user-select:text; height:34px; line-height:34px; flex:1 }
+.grid-view .gv-value {
+  white-space:pre; padding:0 14px; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--gv-handle) transparent;
+  cursor:text; user-select:text; height:36px; line-height:34px; flex:1; min-width:0;
+}
 .grid-view .gv-scroll {
   flex:1; min-height:0; min-width:0; overflow:auto; outline:none; position:relative;
-  font-size:var(--gv-font); overscroll-behavior:contain; isolation:isolate; scrollbar-color:#c4d2cd #f7faf9;
+  font-size:var(--gv-font); overscroll-behavior:contain; isolation:isolate; scrollbar-color:var(--gv-handle) var(--side);
 }
+.grid-view .gv-scroll:focus-visible { outline:2px solid var(--pine); outline-offset:-2px }
 .grid-view .gv-plane { position:relative; min-height:100%; min-width:100%; overflow-anchor:none }
-.grid-view .gv-head { height:var(--gv-top); position:sticky; top:0; z-index:3; background:var(--gv-axis) }
-.grid-view .gv-side { height:calc(100% - var(--gv-top)); width:var(--gv-left); position:sticky; left:0; z-index:2; background:var(--gv-axis) }
+.grid-view .gv-head { height:var(--gv-top); position:sticky; top:0; z-index:3; background:var(--side) }
+.grid-view .gv-side { height:calc(100% - var(--gv-top)); width:var(--gv-left); position:sticky; left:0; z-index:2; background:var(--side) }
 .grid-view .gv-body { position:absolute; inset:0 }
 .grid-view .gv-corner {
   width:var(--gv-left); height:var(--gv-top); position:sticky; left:0; z-index:1;
-  border:solid #d9e2df; border-width:0 1px 1px 0; background:#eef2f0;
+  border:solid var(--gv-axis-line); border-width:0 1px 1px 0; background:var(--hover);
 }
 .grid-view .gv-corner::after {
   content:""; position:absolute; right:5px; bottom:5px; width:0; height:0;
-  border:5px solid transparent; border-color:transparent #c1ceca #c1ceca transparent;
+  border:5px solid transparent; border-color:transparent var(--gv-handle) var(--gv-handle) transparent;
 }
 .grid-view .gv-cell, .grid-view .gv-axis {
   display:flex; align-items:center; position:absolute; overflow:hidden; white-space:nowrap;
-  border:solid var(--gv-line); border-width:0 1px 1px 0;
+  border:solid var(--line); border-width:0 1px 1px 0;
 }
-.grid-view .gv-cell { padding:0 var(--gv-pad); cursor:cell; line-height:1.25; background:white; user-select:none }
+.grid-view .gv-cell { padding:0 var(--gv-pad); cursor:cell; line-height:1.25; background:var(--bg); user-select:none }
+/* Keep text dark on authored light fills. The renderer sets white inline on dark fills. */
+.grid-view .gv-cell[style*="background-color"] { color:#17302a }
 .grid-view .gv-cell span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.grid-view .gv-cell:hover { box-shadow:inset 0 0 0 999px #1f83570d }
+.grid-view .gv-cell:hover:not(.gv-selected) { box-shadow:inset 0 0 0 999px color-mix(in srgb,var(--pine) 7%,transparent) }
 .grid-view .gv-number { justify-content:flex-end }
 .grid-view .gv-merged { font-weight:600; justify-content:center }
-.grid-view .gv-match { background:#fff0ab; color:#684800 }
-.grid-view .gv-selected { outline:2px solid var(--gv-ink); outline-offset:-2px; z-index:1; box-shadow:inset 0 0 0 3px #ffffff96 }
-.grid-view .gv-selected.gv-match { background:#ffd66e }
-.grid-view .gv-axis { justify-content:center; font:500 .9em "Segoe UI",sans-serif; color:#667772; border-color:#dce4e1 }
-.grid-view .gv-axis.gv-on { background:var(--gv-on); color:var(--gv-ink); font-weight:650 }
-.grid-view .gv-footer { height:44px; justify-content:space-between; background:#f8faf9; border-top:1px solid var(--gv-line) }
-.grid-view .gv-tabs { min-width:0; height:100%; display:flex; overflow:auto; padding:0 8px; scrollbar-width:thin; scrollbar-color:#c6d5d0 transparent }
-.grid-view .gv-tab {
-  display:block; color:#5c7169; background:transparent; border:none; border-bottom:3px solid transparent; padding:2px 18px 0;
-  white-space:nowrap; font:inherit; cursor:pointer; border-radius:0; max-width:260px; overflow:hidden; text-overflow:ellipsis; flex:none;
+.grid-view .gv-match { background:#ffe599; color:#422e0a }
+.grid-view .gv-selected { outline:2px solid var(--pine); outline-offset:-2px; z-index:1; box-shadow:inset 0 0 0 3px var(--bg) }
+.grid-view .gv-selected.gv-match { background:#ffb964; outline-color:#9f5611; color:#3d2303; box-shadow:none }
+.grid-view .gv-axis { justify-content:center; font:500 .9em "Segoe UI",sans-serif; color:var(--sub); border-color:var(--gv-axis-line) }
+.grid-view .gv-axis.gv-on { background:var(--pine-soft); color:var(--pine-ink); font-weight:650 }
+.grid-view .gv-head .gv-on { border-bottom-color:var(--pine) }
+.grid-view .gv-side .gv-on { border-right-color:var(--pine) }
+.grid-view .gv-footer { height:44px; justify-content:space-between; background:var(--side); border-top:1px solid var(--line) }
+.grid-view .gv-tabs {
+  min-width:0; height:100%; display:flex; align-items:center; gap:4px; overflow:auto; padding:0 8px;
+  scrollbar-width:thin; scrollbar-color:var(--gv-handle) transparent;
 }
-.grid-view .gv-tab:hover { background:var(--gv-on) }
-.grid-view .gv-tab.gv-current { color:var(--gv-ink); font-weight:600; border-bottom-color:var(--gv-ink); background:white }
-.grid-view .gv-status { flex:none; color:#6a7874; font-size:12px; padding:0 17px }
+.grid-view .gv-tab {
+  display:block; color:var(--sub); background:transparent; border:0; padding:0 14px; height:31px;
+  white-space:nowrap; font:inherit; cursor:pointer; border-radius:8px;
+  max-width:min(260px,50vw); overflow:hidden; text-overflow:ellipsis; flex:none;
+}
+.grid-view .gv-tab:hover { background:var(--hover); color:var(--ink) }
+.grid-view .gv-tab.gv-current { color:var(--pine-ink); font-weight:600; background:var(--pine-soft) }
+.grid-view .gv-tab:focus-visible { outline:2px solid var(--pine); outline-offset:-2px }
+.grid-view .gv-status { flex:none; color:var(--faint); font-size:12px; padding:0 17px; border-left:1px solid var(--line) }
+@media(max-height:590px) {
+  .grid-view .gv-bar { height:32px }
+  .grid-view .gv-value { height:30px; line-height:29px }
+  .grid-view .gv-footer { height:39px }
+  .grid-view .gv-tab { height:29px }
+}
+@media(max-width:560px) {
+  .grid-view .gv-status { display:none }
+  .grid-view .gv-tabs { width:100% }
+}
+@media(forced-colors:active) {
+  .grid-view .gv-current, .grid-view .gv-selected, .grid-view .gv-on { outline:2px solid Highlight; outline-offset:-2px }
+}

@@ -48,7 +48,7 @@ try {
 
     & $esbuild 'app.js' '--bundle' '--format=esm' '--splitting' '--minify' '--target=chrome125' '--external:/pdf.js' '--external:/pdf_viewer.js' "--outdir=$www"
     if ($LASTEXITCODE -ne 0) { throw '前端构建失败。' }
-    foreach ($item in 'index.html','hero.svg','logo.svg','grid.css','word.css','slides.css','pdfTools.css','style.css') {
+    foreach ($item in 'index.html','rail.css','grid.css','word.css','slides.css','pdfTools.css','style.css') {
         Copy-Item -LiteralPath $item -Destination $www
     }
     $pdf = Join-Path $root 'node_modules\pdfjs-dist'

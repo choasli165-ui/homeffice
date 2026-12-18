@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 [assembly:AssemblyTitle("素页办公")]
 [assembly:AssemblyDescription("素页 · 本地文档工作台")]
 [assembly:AssemblyProduct("素页办公")]
-[assembly:AssemblyVersion("1.0.0.0")]
+[assembly:AssemblyVersion("1.1.0.0")]
 
 namespace Suye {
   static class Program {

@@ -6,40 +6,52 @@
 <title>素页办公</title>
 <link rel="stylesheet" href="pdf_viewer.css"><link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="grid.css"><link rel="stylesheet" href="pdfTools.css">
-<link rel="stylesheet" href="word.css"><link rel="stylesheet" href="slides.css">
+<link rel="stylesheet" href="rail.css"><link rel="stylesheet" href="word.css"><link rel="stylesheet" href="slides.css">
 <script type="module" src="app.js"></script>
 </head><body>
 <div id="tabs" hidden></div>
 <div id="shell">
  <div id="home">
-  <aside>
-   <div class="brand"><img src="logo.svg" alt="">素页办公</div>
-   <nav id="mainnav"></nav>
-   <div class="navlabel">PDF 工具</div>
-   <nav id="toolnav"></nav>
-   <nav id="footnav"></nav>
+  <aside class="home-sidebar">
+   <div class="brand"><span id="symbol"></span>素页办公</div>
+   <nav id="mainnav" aria-label="文档导航"></nav>
+   <div class="sidebottom">
+    <div class="engine" id="officeStatus" role="status"></div>
+    <nav id="footnav" aria-label="应用设置"></nav>
+   </div>
   </aside>
   <main>
    <div class="wrap">
-    <header><h1 id="caption">工作台</h1>
-    <label class="search"><span id="lens"></span><input id="query" placeholder="搜索文件名" aria-label="搜索文件名"><kbd>Ctrl K</kbd></label>
-    <button class="primary" id="openTop">打开文件</button></header>
+    <header class="pagehead">
+     <h1 id="caption">工作台</h1>
+     <label class="search"><span id="lens"></span><input id="query" placeholder="搜索文件名或路径" aria-label="搜索文件名或路径" autocomplete="off"><kbd>Ctrl K</kbd></label>
+     <button class="primary" id="openTop">打开文件</button>
+     <div id="appearance"></div>
+    </header>
     <section id="start">
-     <div class="hero">
-      <div class="hero-text"><h2>打开本地文件</h2>
-      <p>支持 PDF、Word、Excel、PPT、图片和文本</p>
-      <div class="hero-action"><button id="pick" class="primary"></button> 或将文件拖放到此处</div></div>
+     <div class="dropzone">
+      <span id="upload"></span>
+      <div class="droptext"><h2>把文件拖到这里，或选择文件打开</h2><p>支持 PDF、Word、Excel、PPT、图片和文本，文件在本机处理</p></div>
+      <button id="pick" class="primary"></button>
      </div>
-     <div class="newgroup" id="newgroup"></div>
+     <div class="shortcuts">
+      <section><h2>新建</h2><div id="newgroup"></div></section>
+      <section><h2>PDF 工具</h2><div id="toolnav"></div></section>
+     </div>
     </section>
-    <div class="sectionhead"><h3 id="listTitle">最近打开</h3><div id="listbuttons"></div></div>
-    <section id="files"></section>
+    <section class="library">
+     <div class="sectionhead">
+      <h2 id="listTitle">最近打开</h2><div id="filters" role="group" aria-label="按文件类型筛选"></div>
+      <div id="listbuttons"></div>
+     </div>
+     <div id="files"></div>
+    </section>
    </div>
   </main>
  </div>
  <div id="views"></div>
 </div>
 <div id="drag" hidden>松开鼠标即可打开文件</div>
-<div id="notice" popover="manual"></div>
+<div id="notice" role="status" popover="manual"></div>
 <div id="print"></div>
 </body></html>

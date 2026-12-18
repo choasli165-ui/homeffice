@@ -1,6 +1,6 @@
 {
   "name": "suye-office",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Windows local document workbench",
   "scripts": {
     "test": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/run.ps1",

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://suye-document.invalid blob: data:; worker-src 'self' blob:; font-src 'self' blob: data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>素页办公</title>
+<link rel="stylesheet" href="pdf_viewer.css"><link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="grid.css"><link rel="stylesheet" href="pdfTools.css">
+<link rel="stylesheet" href="word.css"><link rel="stylesheet" href="slides.css">
+<script type="module" src="app.js"></script>
+</head><body>
+<div id="tabs" hidden></div>
+<div id="shell">
+ <div id="home">
+  <aside>
+   <div class="brand"><img src="logo.svg" alt="">素页办公</div>
+   <nav id="mainnav"></nav>
+   <div class="navlabel">PDF 工具</div>
+   <nav id="toolnav"></nav>
+   <nav id="footnav"></nav>
+  </aside>
+  <main>
+   <div class="wrap">
+    <header><h1 id="caption">工作台</h1>
+    <label class="search"><span id="lens"></span><input id="query" placeholder="搜索文件名" aria-label="搜索文件名"><kbd>Ctrl K</kbd></label>
+    <button class="primary" id="openTop">打开文件</button></header>
+    <section id="start">
+     <div class="hero">
+      <div class="hero-text"><h2>打开本地文件</h2>
+      <p>支持 PDF、Word、Excel、PPT、图片和文本</p>
+      <div class="hero-action"><button id="pick" class="primary"></button> 或将文件拖放到此处</div></div>
+     </div>
+     <div class="newgroup" id="newgroup"></div>
+    </section>
+    <div class="sectionhead"><h3 id="listTitle">最近打开</h3><div id="listbuttons"></div></div>
+    <section id="files"></section>
+   </div>
+  </main>
+ </div>
+ <div id="views"></div>
+</div>
+<div id="drag" hidden>松开鼠标即可打开文件</div>
+<div id="notice" popover="manual"></div>
+<div id="print"></div>
+</body></html>

@@ -1,0 +1,11 @@
+.word-preview {
+  display: block;
+  position: relative;
+  isolation: isolate;
+  contain: layout paint style;
+  width: max-content;
+  min-width: 100%;
+  user-select: text;
+  cursor: text;
+  color-scheme: light;
+}

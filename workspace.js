@@ -1,4 +1,4 @@
-import {House, Star, FileOutput, Files, Scissors, RotateCw, Search, FolderOpen, LayoutGrid, List, X, Trash2, History, Clock3, ArrowUp, ArrowDown, FileSearch, FileText, Sheet, Presentation, FilePenLine, Images, ShieldCheck} from 'lucide'
+import {House, Star, FileOutput, Files, Scissors, RotateCw, Search, FolderOpen, LayoutGrid, List, X, Trash2, History, Clock3, ArrowUp, ArrowDown, FileSearch, FileText, Sheet, Presentation, FilePenLine, FilePlus2, Images, ShieldCheck} from 'lucide'
 import {key,rec,config} from './history.mjs'
 
 export function mountWorkspace({$,node,icon,ib,btn,send,activate,record,toggle,clearHistory,fmtSize,fileIcon,pick,newText,launch,pdfTools,exportChoice,settings}){
@@ -26,10 +26,11 @@ export function mountWorkspace({$,node,icon,ib,btn,send,activate,record,toggle,c
   ['word',FileText,'文字文档','报告、合同与通知'],
   ['sheet',Sheet,'电子表格','预算、数据与清单'],
   ['slides',Presentation,'演示文稿','汇报与演讲'],
+  ['pdf',FilePlus2,'PDF 文档','空白页、批注与签名'],
   ['text',FilePenLine,'纯文本','笔记与 Markdown']
- ])card('#newgroup',k,shape,title,desc,()=>k==='text'?newText():launch(k),k==='text'?'新建文本  Ctrl+N':'用 LibreOffice 新建'+title)
+ ])card('#newgroup',k,shape,title,desc,()=>k==='text'?newText():launch(k),k==='text'?'新建文本  Ctrl+N':'内置编辑器新建'+title)
  for(const [mode,shape,title,desc] of [
-  ['export',FileOutput,'文档转 PDF','保留打印版式'],
+  ['export',FileOutput,'文档转 PDF','打印或兼容转换'],
   ['images',Images,'图片转 PDF','每张图独立一页'],
   ['merge',Files,'合并 PDF','多份文件合为一份'],
   ['extract',Scissors,'提取页面','按指定顺序另存'],

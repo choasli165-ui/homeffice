@@ -1,15 +1,18 @@
 {
   "name": "homeffice",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "description": "homeffice办公 · Windows local document workbench",
   "scripts": {
-    "test": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/run.ps1 && node --test tests/state.mjs",
+    "test": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/run.ps1 && node --test tests/state.mjs && node tests/formula.cjs",
+    "test:desktop": "pwsh -NoProfile -File tests/editor-smoke.ps1",
     "test:ui": "node tests/grid.cjs && node tests/reader-ui.cjs",
     "test:files": "pwsh -NoProfile -File tests/file-safety.ps1 -WithOffice",
     "build": "pwsh -NoProfile -File build.ps1"
   },
   "dependencies": {
     "@e965/xlsx": "^0.20.3",
+    "chart.js": "4.6.3",
+    "docx": "9.17.0",
     "docx-preview": "^0.4.1",
     "dompurify": "^3.5.1",
     "fflate": "^0.8.4",

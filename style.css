@@ -134,3 +134,16 @@ dialog::backdrop{background:#0d1a3547;backdrop-filter:blur(2px)}
  #print>img{display:block;object-fit:contain;max-height:100vh;width:100%;break-after:page}#print>img:last-child{break-after:auto}
  #print .article{min-height:auto;box-shadow:none;margin:0;padding:16mm;width:100%}
 }
+
+.office-frame{position:absolute;inset:0;visibility:hidden;display:block;width:100%;height:100%;min-height:0;border:0;background:var(--bg)}
+.editor-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:12px;z-index:5;color:var(--sub);background:var(--side);font-size:15px}
+.editor-loading svg{animation:spin 1s linear infinite;color:var(--pine)}
+.office-active .office-frame{position:relative;visibility:inherit;flex:1}
+.office-active>.toolbar,.office-active>.reading,.office-active>.mismatch{display:none}
+.office-active>.statusbar{min-height:40px;font-size:12px;background:var(--bg);padding:4px 12px;gap:10px}
+.office-active>.statusbar .primary{font-size:13px;height:31px;border-radius:7px;padding:0 14px}
+.office-active>.statusbar .smallbtn{height:30px;padding-inline:8px}
+.office-fullscreen #topbar,.office-fullscreen .doc.live>:not(.office-frame){display:none}
+@media(max-width:860px){.office-active>.statusbar{gap:5px}.office-active>.statusbar>.status-mode:first-child{display:none}}
+
+.office-prompt .office-frame{visibility:inherit;z-index:7}

@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,46 +8,6 @@ namespace Suye
 {
     internal sealed partial class MainForm : Form
     {
-        void Edit(Document d, string kind)
-        {
-            string exe = Conversion.FindOffice();
-            if (String.IsNullOrEmpty(exe))
-                throw new InvalidOperationException("未找到 LibreOffice。请安装后再新建或编辑文档。");
-            string args;
-            if (d == null)
-            {
-                switch (kind)
-                {
-                    case "word": args = "--writer"; break;
-                    case "sheet": args = "--calc"; break;
-                    case "slides": args = "--impress"; break;
-                    default: throw new InvalidOperationException("无法新建这种类型的文件。");
-                }
-            }
-            else
-            {
-                if (d.Type != "word" && d.Type != "sheet" && d.Type != "slides" && d.Type != "pdf")
-                    throw new InvalidOperationException("此文件不支持在 LibreOffice 中编辑。");
-                if (!File.Exists(d.Source))
-                    throw new FileNotFoundException("找不到原文件，请确认文件未被移动或删除。");
-                args = "-o \"" + Path.GetFullPath(d.Source) + "\"";
-            }
-            var start = new ProcessStartInfo(exe, args) {
-                UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)
-            };
-            try
-            {
-                using (Process process = Process.Start(start))
-                {
-                    if (process == null) throw new InvalidOperationException("未能启动 LibreOffice。");
-                }
-            }
-            catch (System.ComponentModel.Win32Exception ex)
-            {
-                throw new InvalidOperationException("未能启动 LibreOffice，请检查安装是否完整。", ex);
-            }
-        }
-
         static bool SameDocumentPath(string a, string b)
         {
             return !String.IsNullOrEmpty(a) && !String.IsNullOrEmpty(b)
@@ -57,6 +16,7 @@ namespace Suye
 
         void CheckDestination(string path, Document original)
         {
+            CheckEditorTarget(path);
             foreach (Document open in docs.Values)
                 if (open != original && SameDocumentPath(open.Source, path))
                     throw new InvalidOperationException("目标文件已在其他标签页中打开。请另选文件名或先关闭该标签页。");
@@ -99,7 +59,7 @@ namespace Suye
 
         // Write to the same volume, verify the source just before replacing, and
         // never truncate an existing file if writing the new content fails.
-        static void SaveAtomically(string dest, Stream source, Document original)
+        static void SaveAtomically(string dest, Stream source, Document original, string editorHash = null)
         {
             string temp = Path.Combine(Path.GetDirectoryName(dest), ".homeffice-" + Guid.NewGuid().ToString("N") + ".tmp");
             bool owned = false;
@@ -125,7 +85,7 @@ namespace Suye
                     using (var current = new FileStream(dest, FileMode.Open, FileAccess.Read,
                                                         FileShare.Read | FileShare.Delete))
                     {
-                        if (TextDigest(current) != original.TextHash)
+                        if (TextDigest(current) != (editorHash ?? original.TextHash))
                             throw new InvalidOperationException(changed);
                         File.Replace(temp, dest, null);
                     }

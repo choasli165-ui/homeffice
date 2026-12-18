@@ -57,6 +57,19 @@ namespace Suye
         public static string ConvertToPdf(string source, string outputDirectory, CancellationToken cancellation,
                                           string actualExtension = null, Func<string, string> reusePreview = null)
         {
+            return ConvertLocal(source,outputDirectory,cancellation,actualExtension,reusePreview,"pdf");
+        }
+
+        internal static string ConvertForEditor(string source,string directory,string ext,string target,CancellationToken token)
+        {
+            if (target!="docx" && target!="xlsx" && target!="pptx")
+                throw new InvalidOperationException("不支持的兼容转换目标。");
+            return ConvertLocal(source,directory,token,"."+ext,null,target);
+        }
+
+        static string ConvertLocal(string source,string outputDirectory,CancellationToken cancellation,
+                                   string actualExtension,Func<string,string> reusePreview,string target)
+        {
             cancellation.ThrowIfCancellationRequested();
             string exe = FindOffice();
             if (exe == null)
@@ -73,8 +86,8 @@ namespace Suye
             string profile = scratch.Length < 119 ? Path.Combine(scratch, "p")
                 : Path.Combine(Path.GetTempPath(), "SuyeOffice", "lo-" + Guid.NewGuid().ToString("N"));
             string copy = Path.Combine(scratch, "document" + ext);
-            string pdf = Path.Combine(scratch, "document.pdf");
-            string result = Path.Combine(root, "preview.pdf");
+            string generated = Path.Combine(scratch, "document."+target);
+            string result = Path.Combine(root, target=="pdf" ? "preview.pdf" : "editable."+target);
             try
             {
                 Directory.CreateDirectory(scratch);
@@ -93,12 +106,13 @@ namespace Suye
                 cancellation.ThrowIfCancellationRequested();
                 string args = "\"-env:UserInstallation=" + new Uri(profile).AbsoluteUri +
                     "\" -env:CrashDumpEnable=false --headless --nologo --nodefault --norestore --nofirststartwizard" +
-                    " --convert-to pdf --outdir \"" + scratch + "\" \"" + copy + "\"";
+                    " --convert-to " + target + " --outdir \"" + scratch + "\" \"" + copy + "\"";
                 int exitCode = Run(exe, args, cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                if (exitCode != 0 || !ValidPdf(pdf))
+                if (exitCode != 0 || !File.Exists(generated) ||
+                    (target=="pdf" ? !ValidPdf(generated) : Detect.Identify(generated)!=target))
                     throw new InvalidDataException("未能生成预览。请检查文件是否已加密、损坏，或与扩展名不符。");
-                File.Move(pdf, result);
+                File.Move(generated, result);
                 return result;
             }
             finally

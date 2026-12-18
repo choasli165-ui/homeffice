@@ -1,0 +1,14 @@
+:root{
+  --bg:#f4f6fa;--panel-2:#f6f8fb;--border:#dee4ef;--border-2:#e9edf5;
+  --text:#1b263c;--muted:#586b87;--hover:#eef2fa;--active:#e7efff;
+  --accent:#295fe9;--canvas:#e9ecf2;--radius:9px;
+}
+:root[data-theme=dark]{
+  --bg:#151922;--panel:#1c2029;--panel-2:#191e28;--border:#333b4a;--border-2:#2c3341;
+  --text:#edf1fb;--muted:#a6b5cd;--hover:#2c3444;--active:#263a60;--accent:#7ea8ff;--canvas:#10131a;
+}
+body{font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+.tb-btn,.tb-dd,.btn{transition:background-color .12s,color .12s}
+.tb-btn[title*="保存"]{color:var(--accent)}
+#document[aria-busy=true]{cursor:wait}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}

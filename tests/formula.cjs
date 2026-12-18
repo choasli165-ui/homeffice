@@ -1,0 +1,42 @@
+const F = require('../editor/formula.js');
+const sheets = [{ name: 'Sheet1', cells: new Map() }, { name: '数据 表', cells: new Map() }];
+const set = (si, a, text) => { const m = /^([A-Z]+)(\d+)$/.exec(a); const r = +m[2] - 1, c = F.colIndex(m[1]); const p = F.parseInput(text); sheets[si].cells.set(r + ',' + c, p.f != null ? { f: p.f } : { v: p.v }); };
+const host = { getCell: (si, r, c) => sheets[si].cells.get(r + ',' + c), sheetIndex: (n) => sheets.findIndex((s) => s.name.toLowerCase() === n.toLowerCase()), bounds: (si) => { let R = 0, C = 0; for (const k of sheets[si].cells.keys()) { const [r, c] = k.split(',').map(Number); R = Math.max(R, r + 1); C = Math.max(C, c + 1); } return { rows: R, cols: C }; } };
+const eng = new F.Engine(host);
+[['A1', '10'], ['A2', '20'], ['A3', '30'], ['A4', 'abc'], ['B1', '苹果'], ['B2', '香蕉'], ['B3', '苹果'], ['C1', '2024-03-15'], ['C2', '1,234.5'], ['C3', '12.5%']].forEach(([a, t]) => set(0, a, t));
+set(1, 'A1', '100'); set(1, 'A2', '=A1*2');
+let fail = 0, n = 0;
+const t = (f, exp) => { n++; set(0, 'Z99', '=' + f); eng.invalidate(); let v = eng.cellValue(0, 98, 25); if (F.isErr(v)) v = v.err; const ok = typeof exp === 'number' ? Math.abs(v - exp) < 1e-9 : v === exp; if (!ok) { fail++; console.log('FAIL', f, '=>', JSON.stringify(v), 'expected', JSON.stringify(exp)); } };
+t('1+2*3', 7); t('(1+2)*3', 9); t('-2^2', 4); t('2^3^2', 64); t('10%', 0.1); t('"a"&"b"&1', 'ab1'); t('1/0', '#DIV/0!');
+t('SUM(A1:A3)', 60); t('SUM(A:A)', 60); t('AVERAGE(A1:A4)', 20); t('COUNT(A1:A4)', 3); t('COUNTA(A1:A5)', 4); t('MAX(A1:A3,99)', 99); t('MIN(A1:A3)', 10);
+t('IF(A1>5,"大","小")', '大'); t('IF(A1>50,"大","小")', '小'); t('IFERROR(1/0,"错")', '错'); t('AND(A1>5,A2>5)', true); t('OR(A1>50,A2>50)', false);
+t('SUMIF(B1:B3,"苹果",A1:A3)', 40); t('COUNTIF(A1:A3,">15")', 2); t('SUMIFS(A1:A3,B1:B3,"苹果",A1:A3,">15")', 30); t('COUNTIFS(B1:B3,"苹果",A1:A3,">15")', 1); t('AVERAGEIF(A1:A3,">=20")', 25); t('COUNTIF(B1:B3,"苹*")', 2);
+t('VLOOKUP("香蕉",B1:C3,1,FALSE)', '香蕉'); t('INDEX(A1:B3,2,2)', '香蕉'); t('MATCH(20,A1:A3,0)', 2); t('VLOOKUP(25,A1:B3,2)', '香蕉'); t('XLOOKUP("香蕉",B1:B3,A1:A3)', 20); t('VLOOKUP("无",B1:C3,1,FALSE)', '#N/A');
+t('ROUND(3.14159,2)', 3.14); t('ROUND(2.5,0)', 3); t('ROUND(1.005,2)', 1.01); t('ROUNDUP(3.11,1)', 3.2); t('ROUNDDOWN(-3.19,1)', -3.1); t('INT(-3.5)', -4); t('MOD(-7,3)', 2); t('ABS(-3)', 3); t('SQRT(16)', 4); t('POWER(2,10)', 1024);
+t('LEFT("你好世界",2)', '你好'); t('RIGHT("abcdef",3)', 'def'); t('MID("abcdef",2,3)', 'bcd'); t('LEN("你好")', 2); t('UPPER("abc")', 'ABC'); t('TRIM("  a   b ")', 'a b'); t('SUBSTITUTE("a-b-c","-","+")', 'a+b+c'); t('FIND("c","abc")', 3); t('TEXTJOIN(",",TRUE,B1:B3)', '苹果,香蕉,苹果'); t('CONCAT(B1,"-",A1)', '苹果-10');
+t('YEAR(C1)', 2024); t('MONTH(C1)', 3); t('DAY(C1)', 15); t('TEXT(C1,"yyyy年m月d日")', '2024年3月15日'); t('TEXT(C1,"yyyy-mm-dd")', '2024-03-15'); t('WEEKDAY(C1,2)', 5); t('DATEDIF(DATE(2020,1,15),DATE(2024,3,15),"Y")', 4); t('DAY(EOMONTH(DATE(2024,2,1),0))', 29); t('TEXT(EDATE(DATE(2024,1,31),1),"yyyy-mm-dd")', '2024-02-29'); t('DAYS(DATE(2024,3,1),DATE(2024,2,1))', 29);
+t('C2*2', 2469); t('C3', 0.125); t('TEXT(1234.567,"#,##0.00")', '1,234.57'); t('TEXT(0.256,"0.0%")', '25.6%'); t('TEXT(-5,"0.00")', '-5.00'); t('TEXT(5,"000")', '005'); t('TEXT(1234567,"¥#,##0")', '¥1,234,567'); t('TEXT(0.5,"hh:mm")', '12:00'); t('TEXT(12345.678,"0.00E+00")', '1.23E+04');
+t("'数据 表'!A2+1", 201); t("SUM('数据 表'!A1:A2)", 300); t('Nope!A1', '#REF!'); t('FOO(1)', '#NAME?'); t('SUMPRODUCT(A1:A3,A1:A3)', 1400); t('MEDIAN(A1:A3)', 20); t('STDEV(A1:A3)', 10); t('LARGE(A1:A3,2)', 20); t('RANK(20,A1:A3)', 2);
+t('PMT(0.05/12,360,-1000000)', 5368.216230121398); t('IFS(A1>50,"a",A1>5,"b")', 'b'); t('SWITCH(2,1,"x",2,"y","z")', 'y'); t('ROW()', 99); t('COLUMN(B5)', 2); t('ROWS(A1:B3)', 3); t('CHOOSE(2,"a","b")', 'b'); t('ISBLANK(Q1)', true); t('ISNUMBER(A1)', true); t('N("x")', 0);
+t('SUM(1,2,', '#ERROR!'); t('1=1', true); t('"a"<"b"', true); t('A4+1', '#VALUE!'); t('SUM(A1:A4)', 60); t('IF(1,,5)', null);
+// 循环引用
+set(0, 'X1', '=X2'); set(0, 'X2', '=X1+1'); eng.invalidate(); n++; if (eng.cellValue(0, 0, 23).err !== '#循环!') { fail++; console.log('FAIL cycle', eng.cellValue(0, 0, 23)); }
+// 引用改写
+const eq = (a, b, label) => { n++; if (a !== b) { fail++; console.log('FAIL', label, a, '!=', b); } };
+eq(F.shiftFormula('A1+$B$2+C$3+$D4', 1, 1), 'B2+$B$2+D$3+$D5', 'shift');
+eq(F.shiftFormula('SUM(A1:B2)*Sheet2!C3', 2, 0), 'SUM(A3:B4)*Sheet2!C5', 'shift2');
+eq(F.shiftFormula('A1', -1, 0), '#REF!', 'shift oob');
+eq(F.adjustFormula('SUM(A1:A10)+B5', 'row', 3, 2, (s) => s == null), 'SUM(A1:A12)+B7', 'insert rows');
+eq(F.adjustFormula('SUM(A1:A10)+B5', 'row', 4, -1, (s) => s == null), 'SUM(A1:A9)+#REF!', 'delete row');
+eq(F.adjustFormula('SUM(A1:A10)+B2', 'row', 8, -5, (s) => s == null), 'SUM(A1:A8)+B2', 'delete tail');
+eq(F.adjustFormula('A1+C1', 'col', 1, 1, (s) => s == null), 'A1+D1', 'insert col');
+eq(F.renameSheetInFormula("Sheet1!A1+'数据 表'!B2", '数据 表', 'Data'), 'Sheet1!A1+Data!B2', 'rename');
+eq(F.formatValue(45000, 'yyyy/m/d'), '2023/3/15', 'date fmt');
+eq(F.formatValue(0.75, 'h:mm AM/PM'), '6:00 PM', 'ampm');
+eq(F.formatValue(1234.5, 'General'), '1234.5', 'general');
+eq(F.formatValue(-1234.5, '#,##0.00;[Red](#,##0.00)'), '(1,234.50)', 'neg section');
+eq(F.formatValue(0.1 + 0.2, ''), '0.3', 'float');
+eq(JSON.stringify(F.parseInput('2024/3/5')), JSON.stringify({ v: 45356, fmt: 'yyyy-mm-dd' }), 'input date');
+eq(JSON.stringify(F.parseInput('007')), JSON.stringify({ v: '007' }), 'leading zero');
+eq(JSON.stringify(F.parseInput('50%')), JSON.stringify({ v: 0.5, fmt: '0%' }), 'pct');
+console.log(n + ' tests, ' + fail + ' failed; functions: ' + F.FUNCTIONS().length);

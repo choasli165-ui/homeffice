@@ -31,7 +31,7 @@ namespace Suye {
     void CheckFiles(){
       if(!ContainsFocus)return;
       foreach(Document d in docs.Values){
-        if(d.Source.StartsWith(@"\\"))continue;
+        if(d.Source.StartsWith(@"\\") || EditorSaving(d))continue;
         try {
           UpdateFileState(d);
         }catch(IOException){}catch(UnauthorizedAccessException){}
@@ -40,6 +40,7 @@ namespace Suye {
     void Open(string path,string intent) {
       try {
         var f=new FileInfo(path);
+        CheckEditorTarget(f.FullName);
         if(!f.Exists){Notify("找不到文件，可能已移动或删除。");return;}
         foreach(Document old in docs.Values)if(String.Equals(old.Source,f.FullName,StringComparison.OrdinalIgnoreCase)){
           Send(new{action="focus",id=old.Id,intent});return;
@@ -54,8 +55,8 @@ namespace Suye {
         if(type=="text")d.TextHash=ReadTextDigest(f.FullName);
         d.Dir=Path.Combine(session,d.Id.Substring(0,12));
         docs.Add(d.Id,d);
-        Send(new{action="opened",id=d.Id,path=d.Source,name=f.Name,size=f.Length,ext,kind=type,intent,suffix});
-        if(detected=="encrypted")Send(new{action="error",id=d.Id,message="此文件已加密，请使用编辑器输入密码，或通过原软件保存未加密副本。"});
+        Send(new{action="opened",id=d.Id,path=d.Source,name=f.Name,size=f.Length,ext,kind=type,intent,suffix,locked=detected=="encrypted"});
+        if(detected=="encrypted")Send(new{action="error",id=d.Id,message="此 Office 文档已加密。请用原软件输入密码，另存未加密的副本后再打开。"});
         else Send(new{action="load",id=d.Id});
       }catch(Exception ex){Notify("打开失败，"+ex.Message);}
     }
@@ -67,7 +68,7 @@ namespace Suye {
     int pendingConversions;
     bool waitingForConversions;
     async void ConvertDocument(Document d,bool save) {
-      if(d.Converting){
+      if(d.Converting || EditorSaving(d) || editorLoading.Contains(d)){
         if(save)Notify("文件正在转换，请稍候。");
         else Send(new{action="layoutError",id=d.Id,message="文件正在转换，请稍候。"});
         return;
@@ -107,7 +108,7 @@ namespace Suye {
         if(save)Send(new{action="exporting",id=d.Id,busy=false});
         if(token.IsCancellationRequested){Clean(d.Dir);d.Cancel.Dispose();}
         pendingConversions--;
-        if(waitingForConversions && pendingConversions==0 && !IsDisposed)BeginInvoke(new Action(Close));
+        FinishPendingClose();
       }
     }
     static void Clean(string dir) {
@@ -115,8 +116,14 @@ namespace Suye {
     }
     void Release(Document d) {
       docs.Remove(d.Id);
+      CancelEditor(d.Id);
+      editorSources.Remove(d);
       d.Cancel.Cancel();
-      if(!d.Converting){Clean(d.Dir);d.Cancel.Dispose();}
+      if(!d.Converting && !editorLoading.Contains(d)){Clean(d.Dir);d.Cancel.Dispose();}
+    }
+    void FinishPendingClose() {
+      if(waitingForConversions && pendingConversions==0 && pendingEditorJobs==0 && !IsDisposed)
+        BeginInvoke(new Action(Close));
     }
     protected override void OnFormClosing(FormClosingEventArgs e){
       if(!allowQuit&&ready&&e.CloseReason==CloseReason.UserClosing&&!closing) {
@@ -126,7 +133,8 @@ namespace Suye {
       foreach(var d in docs.Values.ToList())Release(d);
       // Let cancelled workers finish releasing their private Office profiles
       // before the message loop exits. Include conversions from already closed tabs.
-      if(!waitingForConversions && pendingConversions!=0 &&
+      foreach(string id in editorTransfers.Keys.ToArray())CancelEditor(id);
+      if(!waitingForConversions && (pendingConversions!=0 || pendingEditorJobs!=0) &&
          e.CloseReason!=CloseReason.WindowsShutDown && e.CloseReason!=CloseReason.TaskManagerClosing){
         waitingForConversions=true;
         e.Cancel=true;

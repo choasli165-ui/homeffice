@@ -28,5 +28,8 @@ foreach ($name in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinF
 $sources = (Get-ChildItem -LiteralPath $root -File -Filter '*.cs').FullName
 & $csc /nologo /platform:x64 /codepage:65001 /langversion:5 /main:Suye.MainForm "/out:$out" @references @sources (Join-Path $PSScriptRoot FileSafetyTest.cs)
 if ($LASTEXITCODE) { throw 'Could not compile the storage tests.' }
-if ($WithOffice) { & $out '--office' } else { & $out }
-if ($LASTEXITCODE) { throw 'File safety regression failed.' }
+Push-Location -LiteralPath $root
+try {
+    if ($WithOffice) { & $out '--office' } else { & $out }
+    if ($LASTEXITCODE) { throw 'File safety regression failed.' }
+} finally { Pop-Location }

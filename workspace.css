@@ -32,7 +32,7 @@ main{flex:1;min-width:0;overflow:auto}
 .droptext p{margin-top:3px;font-size:13px;color:var(--sub)}
 .shortcuts{display:grid;gap:14px;margin:19px 0 22px}
 .shortcuts h2{font-size:15px;font-weight:650;margin-bottom:9px}
-#newgroup,#toolnav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#newgroup,#toolnav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
 #toolnav{grid-template-columns:repeat(5,minmax(0,1fr))}
 .action,.tile,.template{border:1px solid var(--line);background:var(--card)}
 .action,.tile{border-radius:11px;text-align:left;min-width:0}
@@ -110,8 +110,8 @@ main{flex:1;min-width:0;overflow:auto}
  #topbar{gap:4px;padding-inline:8px}
  #templates{gap:6px}
  .template{padding-inline:10px}
- #toolnav .action{justify-content:center;padding:11px 4px;gap:6px}
- #toolnav small,#pick kbd{display:none}
+ #newgroup .action,#toolnav .action{justify-content:center;padding:11px 4px;gap:6px}
+ #newgroup small,#toolnav small,#pick kbd{display:none}
  #toolnav strong{font-size:13px}
  #toolnav .action-icon{height:28px;width:28px}
  .droptext p{font-size:12px}
@@ -127,7 +127,7 @@ main{flex:1;min-width:0;overflow:auto}
 }
 @media(max-width:750px){
  .folder-art,.brand>span,#mainnav button svg{display:none}
- #newgroup{grid-template-columns:repeat(2,1fr)}
+ #newgroup{grid-template-columns:repeat(3,1fr)}
  #toolnav{grid-template-columns:repeat(3,1fr)}
 }
 @media(max-height:700px){
@@ -137,4 +137,10 @@ main{flex:1;min-width:0;overflow:auto}
  .action{padding-block:10px}
  .shortcuts h2{margin-bottom:6px}
  .sectionhead{margin-bottom:6px}
+}
+
+@media(min-width:901px) and (max-width:1070px){
+ #newgroup .action{gap:7px;padding-inline:9px}
+ #newgroup .action-icon{width:32px;height:32px}
+ #newgroup small{font-size:11px}
 }

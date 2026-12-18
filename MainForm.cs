@@ -97,6 +97,8 @@ namespace Suye {
         s.IsStatusBarEnabled=false; s.IsSwipeNavigationEnabled=false; s.IsPinchZoomEnabled=false;
         s.IsGeneralAutofillEnabled=false; s.IsPasswordAutosaveEnabled=false;
         Core.SetVirtualHostNameToFolderMapping("suye.local",Path.Combine(Program.Assets,"www"),CoreWebView2HostResourceAccessKind.Deny);
+        // A separate origin isolates imported document HTML from the native shell.
+        Core.SetVirtualHostNameToFolderMapping("homeffice-editor.invalid",Path.Combine(Program.Assets,"www"),CoreWebView2HostResourceAccessKind.DenyCors);
         Core.AddWebResourceRequestedFilter("https://suye-document.invalid/file/*",CoreWebView2WebResourceContext.All);
         Core.WebResourceRequested+=Serve;
         Core.NavigationStarting+=(a,e)=>{ e.Cancel=e.Uri!=Origin+"index.html"; };
@@ -116,10 +118,12 @@ namespace Suye {
       Document d;
       string key=new Uri(e.Request.Uri).AbsolutePath.Substring(6);
       bool layout=key.EndsWith("-layout",StringComparison.Ordinal);
+      bool editing=key.EndsWith("-edit",StringComparison.Ordinal);
       if(layout)key=key.Substring(0,key.Length-7);
+      if(editing)key=key.Substring(0,key.Length-5);
       if(docs.TryGetValue(key,out d) && d.Resource!=null && e.Request.Method=="GET") {
         try {
-          var stream=new FileStream(layout?d.Printed:d.Resource,FileMode.Open,FileAccess.Read,FileShare.ReadWrite | FileShare.Delete);
+          var stream=new FileStream(editing?EditorSnapshot(d):layout?d.Printed:d.Resource,FileMode.Open,FileAccess.Read,FileShare.ReadWrite | FileShare.Delete);
           e.Response=Core.Environment.CreateWebResourceResponse(stream,200,"OK","Access-Control-Allow-Origin: https://suye.local\r\nCache-Control: no-store\r\nContent-Type: application/octet-stream\r\nX-Content-Type-Options: nosniff\r\nContent-Length: "+stream.Length);
           return;
         } catch(IOException){} catch(UnauthorizedAccessException){} catch(ArgumentException){}
@@ -154,9 +158,9 @@ namespace Suye {
             case "open": Pick(arg,Get(data,"intent"));break;
             case "drop": foreach(var path in dropped)Open(path,"");break;
             case "recent": Open(arg,Get(data,"intent"));break;
-            case "close": if(d!=null)Release(d);break;
-            case "new": Edit(null,arg);break;
-            case "edit": if(d!=null)Edit(d,null);break;
+            case "close": if(d!=null)Release(d);else CancelEditor(id);break;
+            case "beginEdit": case "editorStart": case "editorChunk": case "editorEnd": case "editorCancel":
+              EditorCommand(cmd,id,arg,data);break;
             case "alternate": if(d!=null)OtherApplication(d);break;
             case "correct": if(d!=null)CorrectExtension(d);break;
             case "layout": if(d!=null)ConvertDocument(d,false);break;

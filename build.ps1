@@ -60,6 +60,15 @@ try {
     foreach ($dir in 'web\images','standard_fonts','wasm','cmaps','iccs') {
         Copy-Item -LiteralPath (Join-Path $pdf $dir) -Destination $www -Recurse
     }
+    $editor = Join-Path $www 'editor'
+    [void][IO.Directory]::CreateDirectory($editor)
+    Get-ChildItem -LiteralPath (Join-Path $root 'editor') -File | Where-Object {
+        $_.Extension -in '.html','.js','.css'
+    } | Copy-Item -Destination $editor
+    Copy-Item -LiteralPath 'editor/NOTICE.md' -Destination (Join-Path $licenses 'Qingye-Office-MIT.md')
+    & $esbuild 'editor/archive.mjs' '--bundle' '--format=iife' '--minify' '--target=chrome125' "--outfile=$editor/check-archive.js"
+    if ($LASTEXITCODE -ne 0) { throw '编辑器预检模块构建失败。' }
+    & (Join-Path $root 'editor-libs.ps1') -Www $www
     $packages = @('pdfjs-dist','lucide','@e965/xlsx','marked','pdf-lib','papaparse','dompurify','@pdf-lib/standard-fonts','@pdf-lib/upng','tslib','pako')
     $packages += @('fflate','docx-preview','jszip','lie','setimmediate','readable-stream','immediate','string_decoder','safe-buffer','process-nextick-args','util-deprecate','core-util-is','inherits')
     Copy-Item -LiteralPath (Join-Path $root 'node_modules\isarray\README.md') -Destination (Join-Path $licenses 'isarray-README.md')
@@ -83,7 +92,7 @@ try {
         '/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll'
     )
     foreach ($dll in $dlls) { $options += '/reference:' + (Join-Path $bundle $dll) }
-    & $csc @options 'Program.cs' 'MainForm.cs' 'Templates.cs' 'Files.cs' 'Actions.cs' 'Conversion.cs' 'Detect.cs' 'Compatibility.cs'
+    & $csc @options 'Program.cs' 'MainForm.cs' 'Templates.cs' 'EditorFiles.cs' 'Files.cs' 'Actions.cs' 'Conversion.cs' 'Detect.cs' 'Compatibility.cs'
     if ($LASTEXITCODE -ne 0) { throw 'C# 编译失败。' }
     Write-Output $exe
 }

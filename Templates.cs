@@ -27,7 +27,8 @@ namespace Suye {
         if(SameDocumentPath(Path.GetDirectoryName(target),templateDir) || docs.Values.Any(d=>SameDocumentPath(d.Source,target)))
           throw new InvalidOperationException("请另选文件名，避免覆盖模板或已打开的文档。");
         using(var stream=File.OpenRead(Path.Combine(templateDir,name)))SaveAtomically(target,stream,null);
-        Open(target,"");
+        Open(target,"edit");
+        MarkCreated(target);
       }
     }
   }

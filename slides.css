@@ -44,3 +44,50 @@
   font:16px "Microsoft YaHei UI",sans-serif;
   text-align:center;
 }
+
+/* Each slide has explicit dimensions, so offscreen sheets can skip layout
+   and painting while their text remains available to find-in-document. */
+.quick-slide[data-slide] { content-visibility:auto; }
+dialog.qs-show {
+  position:fixed;
+  inset:0;
+  width:100vw;
+  height:100vh;
+  max-width:none;
+  max-height:none;
+  margin:0;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:#000;
+  color:white;
+  overflow:hidden;
+  outline:none;
+}
+.qs-show[open] { display:grid; place-items:center; }
+.qs-show::backdrop { background:#000; backdrop-filter:none; }
+.qs-show .quick-slide { color-scheme:light; box-shadow:none; pointer-events:none; }
+.qs-controls {
+  position:absolute;
+  inset:auto 0 22px;
+  width:max-content;
+  margin:auto;
+  padding:5px;
+  display:flex;
+  align-items:center;
+  gap:3px;
+  background:#131b2bea;
+  color:white;
+  border:1px solid #ffffff30;
+  border-radius:12px;
+  box-shadow:0 3px 14px #0003;
+  font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;
+  transition:opacity .18s;
+}
+.qs-controls button { height:34px; border-radius:8px; padding-inline:12px; }
+.qs-controls button:enabled:hover { background:#ffffff24; }
+.qs-controls button:focus-visible { outline-color:white; }
+.qs-controls button:last-child { border-left:1px solid #ffffff30; }
+.qs-progress { padding-inline:8px; font-variant-numeric:tabular-nums; }
+.qs-idle { cursor:none; }
+.qs-idle .qs-controls:not(:hover,:has(:focus-visible)) { opacity:0; pointer-events:none; }

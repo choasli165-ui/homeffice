@@ -5,13 +5,14 @@ using System.Windows.Forms;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-[assembly:AssemblyTitle("素页办公")]
-[assembly:AssemblyDescription("素页 · 本地文档工作台")]
-[assembly:AssemblyProduct("素页办公")]
-[assembly:AssemblyVersion("1.1.0.0")]
+[assembly:AssemblyTitle("homeffice办公")]
+[assembly:AssemblyDescription("homeffice办公 · 本地文档工作台")]
+[assembly:AssemblyProduct("homeffice办公")]
+[assembly:AssemblyVersion("1.2.0.0")]
 
 namespace Suye {
   static class Program {
+    // Keep the original profile and origin so upgrades retain local history and preferences.
     public static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SuyeOffice");
     public static string Assets;
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern bool SetDllDirectory(string directory);
@@ -41,7 +42,7 @@ namespace Suye {
           return null;
         };
         Start(args);
-      } catch(Exception e) { MessageBox.Show("未能启动素页办公。\n"+e.GetBaseException().Message,"素页办公",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+      } catch(Exception e) { MessageBox.Show("未能启动homeffice办公。\n"+e.GetBaseException().Message,"homeffice办公",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
     }
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     static void Start(string[] args) { Application.Run(new MainForm(args)); }

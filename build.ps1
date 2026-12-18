@@ -33,7 +33,7 @@ $bundle = Join-Path $stage 'bundle'
 $www = Join-Path $bundle 'www'
 $licenses = Join-Path $www 'licenses'
 $zip = Join-Path $stage 'bundle.zip'
-$exe = Join-Path $bin '素页办公.exe'
+$exe = Join-Path $bin 'homeffice办公.exe'
 Push-Location -LiteralPath $root
 try {
     [void][IO.Directory]::CreateDirectory($licenses)
@@ -48,9 +48,10 @@ try {
 
     & $esbuild 'app.js' '--bundle' '--format=esm' '--splitting' '--minify' '--target=chrome125' '--external:/pdf.js' '--external:/pdf_viewer.js' "--outdir=$www"
     if ($LASTEXITCODE -ne 0) { throw '前端构建失败。' }
-    foreach ($item in 'index.html','rail.css','grid.css','word.css','slides.css','pdfTools.css','style.css') {
+    foreach ($item in 'index.html','logo.svg','hero.svg','workspace.css','rail.css','grid.css','word.css','slides.css','pdfTools.css','style.css') {
         Copy-Item -LiteralPath $item -Destination $www
     }
+    Copy-Item -LiteralPath (Join-Path $root 'templates') -Destination $bundle -Recurse
     $pdf = Join-Path $root 'node_modules\pdfjs-dist'
     Copy-Item -LiteralPath (Join-Path $pdf 'build\pdf.min.mjs') -Destination (Join-Path $www 'pdf.js')
     Copy-Item -LiteralPath (Join-Path $pdf 'build\pdf.worker.min.mjs') -Destination (Join-Path $www 'pdf.worker.js')
@@ -82,7 +83,7 @@ try {
         '/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll'
     )
     foreach ($dll in $dlls) { $options += '/reference:' + (Join-Path $bundle $dll) }
-    & $csc @options 'Program.cs' 'MainForm.cs' 'Files.cs' 'Actions.cs' 'Conversion.cs' 'Detect.cs' 'Compatibility.cs'
+    & $csc @options 'Program.cs' 'MainForm.cs' 'Templates.cs' 'Files.cs' 'Actions.cs' 'Conversion.cs' 'Detect.cs' 'Compatibility.cs'
     if ($LASTEXITCODE -ne 0) { throw 'C# 编译失败。' }
     Write-Output $exe
 }

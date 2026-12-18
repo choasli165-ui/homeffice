@@ -463,7 +463,9 @@ function buildSlide(root, part, page, common) {
   const ctx={...common,slide,layout,master,page,colors:palette(master,layout,slide)};
   const outer=div(root,'quick-slide','section');
   outer.dataset.slide=String(page);
-  outer.setAttribute('aria-label','幻灯片 '+page);
+  const hidden=no(attr(slide.node,'show'));
+  if (hidden) outer.dataset.hiddenSlide='true';
+  outer.setAttribute('aria-label','幻灯片 '+page+(hidden?'，放映时跳过':''));
   const sheet=div(outer,'qs-sheet');
   sheet.style.width=px(common.width);
   sheet.style.height=px(common.height);
@@ -482,10 +484,105 @@ function buildSlide(root, part, page, common) {
   shapeTree(sheet,slide.tree,slide,ctx);
 }
 
+// Keep only one extra copy of the sanitized sheet while presenting. Reusing
+// the preview's blob URLs avoids a second parse, and leaves search ranges intact.
+function slideshow(slides, width, height, from, finish) {
+  const total=slides.length;
+  const dialog=div(document.body,'qs-show','dialog');
+  dialog.setAttribute('aria-label','幻灯片放映');
+  const frame=div(dialog,'quick-slide');
+  const bar=div(dialog,'qs-controls');
+  bar.setAttribute('role','group');
+  bar.setAttribute('aria-label','放映控制');
+  const button=(label,action)=>{
+    const b=div(bar,'','button');
+    b.type='button';
+    b.textContent=label;
+    b.onclick=action;
+    return b;
+  };
+  const prev=button('上一页',()=>move(page-1));
+  const status=div(bar,'qs-progress','span');
+  status.setAttribute('aria-live','polite');
+  const next=button('下一页',()=>move(page+1));
+  const exit=button('退出放映',close);
+  exit.title='退出放映  Esc';
+  const controller=new AbortController();
+  const {signal}=controller;
+  let page=0, hideTimer, wheelReady=0;
+  const observer=new ResizeObserver(fit);
+
+  function fit() {
+    const scale=Math.min(dialog.clientWidth/width,dialog.clientHeight/height);
+    frame.style.setProperty('--qs-width',px(width*scale));
+    frame.style.setProperty('--qs-height',px(height*scale));
+    frame.style.setProperty('--qs-scale',String(scale));
+  }
+  function wake() {
+    dialog.classList.remove('qs-idle');
+    clearTimeout(hideTimer);
+    hideTimer=setTimeout(()=>dialog.classList.add('qs-idle'),2400);
+  }
+  function move(n) {
+    if (n>total) { close(); return; }
+    if (n<1 || n===page) return;
+    const sheet=slides[n-1].firstElementChild.cloneNode(true);
+    for (const img of sheet.querySelectorAll('img')) img.loading='eager';
+    frame.replaceChildren(sheet);
+    page=n;
+    frame.setAttribute('aria-label','幻灯片 '+page);
+    status.textContent=page+' / '+total;
+    if (page===1 && document.activeElement===prev) dialog.focus();
+    prev.disabled=page===1;
+    next.textContent=page===total?'结束放映':'下一页';
+  }
+  function close() {
+    if (signal.aborted) return;
+    controller.abort();
+    observer.disconnect();
+    clearTimeout(hideTimer);
+    dialog.close();
+    dialog.remove();
+    finish(Number(slides[page-1].dataset.slide));
+  }
+  function onKey(e) {
+    const activeDialog=e.target.closest?.('dialog');
+    if (activeDialog && activeDialog!==dialog) return;
+    e.stopPropagation();
+    if (e.key==='Tab') { wake(); return; }
+    if (e.key==='Enter' && e.target.matches?.('button:focus-visible')) return;
+    e.preventDefault();
+    if (e.key==='Escape') close();
+    else if (['ArrowDown','ArrowRight','PageDown',' ','Enter'].includes(e.key)) {
+      if (page<total || !e.repeat) move(page+1);
+    } else if (['ArrowUp','ArrowLeft','PageUp','Backspace'].includes(e.key)) move(page-1);
+    else if (e.key==='Home') move(1);
+    else if (e.key==='End') move(total);
+  }
+  dialog.addEventListener('cancel',e=>{ e.preventDefault(); close(); },{signal});
+  dialog.addEventListener('close',close,{signal});
+  dialog.addEventListener('pointermove',wake,{signal});
+  dialog.addEventListener('click',e=>{ if (!bar.contains(e.target)) move(page+1); },{signal});
+  dialog.addEventListener('wheel',e=>{
+    e.preventDefault(); e.stopPropagation();
+    if (e.ctrlKey || !e.deltaY || performance.now()<wheelReady) return;
+    wheelReady=performance.now()+320;
+    move(clamp(page+Math.sign(e.deltaY),1,total));
+  },{signal,passive:false});
+  window.addEventListener('keydown',onKey,{signal,capture:true});
+  move(from);
+  dialog.showModal();
+  dialog.focus();
+  fit();
+  observer.observe(dialog);
+  wake();
+  return close;
+}
+
 function attach(container, root, width, height, release) {
   const pages=root.childElementCount;
   const gap=18;
-  let zoom=100, stride=0, current=1, closed=false, pending=0;
+  let zoom=100, stride=0, current=1, closed=false, pending=0, stopShow=null;
   const observer=new ResizeObserver(layout);
   function onScroll() {
     if (!stride || closed || container.clientHeight===0) return;
@@ -508,12 +605,30 @@ function attach(container, root, width, height, release) {
     root.style.setProperty('--qs-width',px(widthPx));
     root.style.setProperty('--qs-height',px(heightPx));
     root.style.setProperty('--qs-scale',String(scale));
-    root.style.paddingBottom=px(Math.max(0,container.clientHeight-heightPx-2*gap));
+    // Even at minimum zoom a jump to the last page must reach its own stride.
+    root.style.paddingBottom=px(Math.max(gap,container.clientHeight-stride));
     container.scrollTop=position*stride;
     onScroll();
   }
   const api={
-    pages, onPage:null,
+    pages, onPage:null, slideSize:{width,height},
+    get presenting() { return !!stopShow; },
+    present({from=current,onExit}={}) {
+      if (closed || stopShow || !container.isConnected) return false;
+      // A hidden slide may contain private presenter material. Keep it in the
+      // reader, but never put it on the presentation surface.
+      const slides=Array.from(root.children).filter(el=>!el.dataset.hiddenSlide);
+      if (!slides.length) return false;
+      const requested=clamp(Math.round(Number(from)||1),1,pages);
+      const start=slides.findIndex(el=>Number(el.dataset.slide)>=requested)+1 || 1;
+      stopShow=slideshow(slides,width,height,start,page=>{
+        stopShow=null;
+        api.go(page);
+        onExit?.();
+      });
+      return true;
+    },
+    stopPresent() { stopShow?.(); },
     go(value) {
       if (closed) return;
       const page=clamp(Math.round(Number(value) || 1),1,pages);
@@ -529,6 +644,7 @@ function attach(container, root, width, height, release) {
     dispose() {
       if (closed) return;
       closed=true;
+      api.stopPresent();
       observer.disconnect();
       container.removeEventListener('scroll',onScroll);
       api.onPage=null;
@@ -545,14 +661,15 @@ function attach(container, root, width, height, release) {
   return api;
 }
 
-export async function mountSlides(container, bytes, ext) {
+export async function mountSlides(container, bytes, ext, signal) {
   const urls=new Map();
   function release() {
     for (const url of urls.values()) URL.revokeObjectURL(url);
     urls.clear();
   }
   try {
-    if (ext && !/^\.?(pptx|pptm|ppsx)$/i.test(ext)) throw new Error('此演示文稿格式需要使用打印版式。');
+    signal?.throwIfAborted();
+    if (ext && !/^\.?(pptx|pptm|ppsx|ppsm|potx|potm)$/i.test(ext)) throw new Error('此演示文稿格式需要使用打印版式。');
     const pack=archive(bytes,urls);
     const doc=pack.part('ppt/presentation.xml');
     if (!doc) throw damaged();
@@ -570,14 +687,16 @@ export async function mountSlides(container, bytes, ext) {
       const ref=doc.rels.get(rel(id));
       if (ref?.type!=='slide') throw damaged();
       buildSlide(root,ref.path,i+1,common);
-      if (performance.now()-last>45) {
+      if (performance.now()-last>16) {
         await new Promise(done=>setTimeout(done,0));
+        signal?.throwIfAborted();
         last=performance.now();
       }
     }
     return attach(container,root,width,height,release);
   } catch (e) {
     release();
+    signal?.throwIfAborted();
     if (/[\u4e00-\u9fff]/.test(e?.message)) throw e;
     throw damaged();
   }

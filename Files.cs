@@ -18,15 +18,22 @@ namespace Suye {
       }
     }
     static string Stamp(FileInfo info) {return info.LastWriteTimeUtc.Ticks.ToString()+"/"+info.Length;}
+    void UpdateFileState(Document d) {
+      var info=new FileInfo(d.Source);
+      bool missing=!info.Exists;
+      bool stale=missing || Stamp(info)!=d.Stamp;
+      if(!stale && d.Stale && d.TextHash!=null)stale=ReadTextDigest(d.Source)!=d.TextHash;
+      if(stale==d.Stale && missing==d.Missing)return;
+      d.Stale=stale;
+      d.Missing=missing;
+      Send(new{action="changed",id=d.Id,missing,restored=!stale});
+    }
     void CheckFiles(){
       if(!ContainsFocus)return;
       foreach(Document d in docs.Values){
-        if(d.Stale||d.Source.StartsWith(@"\\"))continue;
+        if(d.Source.StartsWith(@"\\"))continue;
         try {
-          var info=new FileInfo(d.Source);
-          if(info.Exists && Stamp(info)!=d.Stamp) {
-            d.Stale=true;Send(new{action="changed",id=d.Id});
-          }
+          UpdateFileState(d);
         }catch(IOException){}catch(UnauthorizedAccessException){}
       }
     }
@@ -44,6 +51,7 @@ namespace Suye {
         if(type==null){Notify("未能识别文件内容。请用原软件导出为 PDF 或标准文档格式。");return;}
         if(type=="text" && f.Length>8*1024*1024){Notify("文本大于 8 MB，请使用专门的文本编辑器。");return;}
         var d=new Document{Source=f.FullName,Type=type,Stamp=Stamp(f),Ext=ext,Resource=f.FullName};
+        if(type=="text")d.TextHash=ReadTextDigest(f.FullName);
         d.Dir=Path.Combine(session,d.Id.Substring(0,12));
         docs.Add(d.Id,d);
         Send(new{action="opened",id=d.Id,path=d.Source,name=f.Name,size=f.Length,ext,kind=type,intent,suffix});
@@ -51,22 +59,35 @@ namespace Suye {
         else Send(new{action="load",id=d.Id});
       }catch(Exception ex){Notify("打开失败，"+ex.Message);}
     }
+    static void CheckSource(Document d) {
+      var info=new FileInfo(d.Source);
+      if(!info.Exists)throw new InvalidOperationException("原文件已移动或删除，请重新打开。");
+      if(Stamp(info)!=d.Stamp)throw new InvalidOperationException("源文件已更改，请刷新后再试。");
+    }
+    int pendingConversions;
+    bool waitingForConversions;
     async void ConvertDocument(Document d,bool save) {
-      if(d.Converting){Notify("文件正在转换，请稍候。");return;}
+      if(d.Converting){
+        if(save)Notify("文件正在转换，请稍候。");
+        else Send(new{action="layoutError",id=d.Id,message="文件正在转换，请稍候。"});
+        return;
+      }
       d.Converting=true;
+      pendingConversions++;
       if(save)Send(new{action="exporting",id=d.Id,busy=true});
       var token=d.Cancel.Token;
       try {
         if(d.Type!="word"&&d.Type!="sheet"&&d.Type!="slides")throw new InvalidOperationException("不支持此类型的转换。");
-        if(Stamp(new FileInfo(d.Source))!=d.Stamp)throw new InvalidOperationException("源文件已更改，请刷新后再试。");
+        CheckSource(d);
         string pdf=d.Printed;
-        if(!File.Exists(pdf)) {
+        if(!Conversion.ValidPdf(pdf)) {
           await conversions.WaitAsync(token);
           try{
             pdf=await Task.Run(()=>LocalPreview(d,token),token);
           } finally { conversions.Release(); }
         }
         if(closing||token.IsCancellationRequested)return;
+        CheckSource(d);
         d.Printed=pdf;
         if(save) {
           using(var source=File.OpenRead(pdf)){
@@ -84,14 +105,18 @@ namespace Suye {
       }finally{
         d.Converting=false;
         if(save)Send(new{action="exporting",id=d.Id,busy=false});
-        if(token.IsCancellationRequested)Clean(d.Dir);
+        if(token.IsCancellationRequested){Clean(d.Dir);d.Cancel.Dispose();}
+        pendingConversions--;
+        if(waitingForConversions && pendingConversions==0 && !IsDisposed)BeginInvoke(new Action(Close));
       }
     }
     static void Clean(string dir) {
       try{ if(Directory.Exists(dir))Directory.Delete(dir,true); }catch(IOException){}catch(UnauthorizedAccessException){}
     }
     void Release(Document d) {
-      d.Cancel.Cancel();docs.Remove(d.Id);if(!d.Converting)Clean(d.Dir);
+      docs.Remove(d.Id);
+      d.Cancel.Cancel();
+      if(!d.Converting){Clean(d.Dir);d.Cancel.Dispose();}
     }
     protected override void OnFormClosing(FormClosingEventArgs e){
       if(!allowQuit&&ready&&e.CloseReason==CloseReason.UserClosing&&!closing) {
@@ -99,6 +124,19 @@ namespace Suye {
       }
       closing=true;timer.Stop();
       foreach(var d in docs.Values.ToList())Release(d);
+      // Let cancelled workers finish releasing their private Office profiles
+      // before the message loop exits. Include conversions from already closed tabs.
+      if(!waitingForConversions && pendingConversions!=0 &&
+         e.CloseReason!=CloseReason.WindowsShutDown && e.CloseReason!=CloseReason.TaskManagerClosing){
+        waitingForConversions=true;
+        e.Cancel=true;
+        // A stalled network read is not interruptible. Do not trap the user on exit.
+        timer.Interval=3500;
+        timer.Tick+=delegate{timer.Stop();Close();};
+        timer.Start();
+        return;
+      }
+      if(export!=null){export.Dispose();export=null;}
       Clean(session);
       base.OnFormClosing(e);
     }

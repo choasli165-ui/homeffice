@@ -24,7 +24,8 @@ namespace Suye {
     class Document {
       public string Id=Guid.NewGuid().ToString("N"),Source,Type,Dir,Resource,Stamp,Ext,Printed;
       public readonly CancellationTokenSource Cancel=new CancellationTokenSource();
-      public bool Converting,Stale;
+      public string TextHash;
+      public bool Converting,Stale,Missing;
     }
     readonly WebView2 view=new WebView2();
     readonly Dictionary<string,Document> docs=new Dictionary<string,Document>();
@@ -33,14 +34,36 @@ namespace Suye {
     readonly string[] arguments;
     readonly SemaphoreSlim conversions=new SemaphoreSlim(2);
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=2400};
-    MemoryStream export;
+    FileStream export;
+    int exportSize;
+    FormWindowState previousState;
+    Rectangle previousBounds;
+    bool fullscreen;
+
+    void SetFullscreen(bool value) {
+      if(fullscreen==value)return;
+      fullscreen=value;
+      if(value){
+        previousState=WindowState;
+        previousBounds=WindowState==FormWindowState.Normal?Bounds:RestoreBounds;
+        var screen=Screen.FromControl(this);
+        WindowState=FormWindowState.Normal;
+        FormBorderStyle=FormBorderStyle.None;
+        Bounds=screen.Bounds;
+      }else{
+        FormBorderStyle=FormBorderStyle.Sizable;
+        Bounds=previousBounds;
+        WindowState=previousState;
+      }
+      view.Focus();
+    }
     bool closing,ready,allowQuit;
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     void SetTheme(bool dark) {
       int enabled=dark?1:0;
       DwmSetWindowAttribute(Handle,20,ref enabled,sizeof(int));
-      BackColor=dark?Color.FromArgb(20,26,24):Color.White;
+      BackColor=dark?Color.FromArgb(28,32,41):Color.White;
       view.DefaultBackgroundColor=BackColor;
     }
     CoreWebView2 Core { get{return view.CoreWebView2;} }
@@ -48,7 +71,7 @@ namespace Suye {
     public MainForm(string[] args) {
       arguments=args;
       Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-      Text="素页办公";
+      Text="homeffice办公";
       StartPosition=FormStartPosition.CenterScreen;
       BackColor=Color.White;
       float scale;
@@ -108,7 +131,10 @@ namespace Suye {
     }
     void Message(object sender,CoreWebView2WebMessageReceivedEventArgs e) {
       if(closing||e.Source!=Origin+"index.html")return;
-      var data=serializer.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
+      Dictionary<string,object> data;
+      try { data=serializer.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson); }
+      catch(Exception) { Notify("应用未能读取操作请求，请重试。");return; }
+      if(data==null)return;
       string cmd=Get(data,"cmd"),id=Get(data,"id"),arg=Get(data,"arg");
       var dropped=cmd=="drop"?e.AdditionalObjects.OfType<CoreWebView2File>().Select(f=>f.Path).ToArray():null;
       BeginInvoke(new Action(delegate {
@@ -121,8 +147,10 @@ namespace Suye {
               ready=true; timer.Start();
               Send(new{action="ready",office=Conversion.IsAvailable});
               foreach(string path in arguments)Open(path,"");break;
-            case "title": Text=(arg.Length>0?Path.GetFileName(arg)+"  —  ":"")+"素页办公";break;
+            case "title": Text=(arg.Length>0?Path.GetFileName(arg)+"  —  ":"")+"homeffice办公";break;
             case "theme": SetTheme(arg=="dark"); break;
+            case "fullscreen": SetFullscreen(arg=="on");break;
+            case "template": CreateFromTemplate(arg);break;
             case "open": Pick(arg,Get(data,"intent"));break;
             case "drop": foreach(var path in dropped)Open(path,"");break;
             case "recent": Open(arg,Get(data,"intent"));break;
@@ -134,16 +162,29 @@ namespace Suye {
             case "layout": if(d!=null)ConvertDocument(d,false);break;
             case "folder": if(d!=null&&File.Exists(d.Source)) Process.Start("explorer.exe","/select,\""+d.Source+"\"");else Notify("找不到原文件。");break;
             case "export": if(d!=null)ConvertDocument(d,true);break;
-            case "startPdf": if(export!=null)export.Dispose();export=new MemoryStream();break;
+            case "cancelPdf":
+              if(export!=null)export.Dispose();
+              export=null;break;
+            case "startPdf":
+              if(export!=null)export.Dispose();
+              export=null;
+              if(!Int32.TryParse(arg,out exportSize) || exportSize<1 || exportSize>536870912)
+                  throw new InvalidOperationException("生成的 PDF 大小无效或超过 512 MB。");
+              export=new FileStream(Path.Combine(session,Guid.NewGuid().ToString("N")+".pdf"),
+                  FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,65536,FileOptions.DeleteOnClose);
+              Send(new{action="pdfReady",offset=0});break;
             case "chunk": if(export!=null) {
                 byte[] b=Convert.FromBase64String(arg);
-                if(export.Length+b.Length>536870912)throw new Exception("合成的 PDF 超过了 512 MB。");
+                if(b.Length==0 || b.Length>393216 || export.Length+b.Length>exportSize)
+                  throw new InvalidOperationException("PDF 数据分块异常，请重试。");
                 export.Write(b,0,b.Length);
+                Send(new{action="pdfReady",offset=export.Length});
               }break;
             case "endPdf":
               if(export!=null) {
                 using(var buffer=export) {
                   export=null;buffer.Position=0;
+                  if(buffer.Length!=exportSize)throw new InvalidOperationException("PDF 数据不完整，请重试。");
                   bool saved=SavePdf(buffer,arg,d==null?null:d.Source);
                   Send(new{action="pdfSaved",saved});
                 }
@@ -153,7 +194,7 @@ namespace Suye {
           }
         } catch(Exception ex) {
           if(cmd=="textSave") Send(new{action="textSaved",key=Get(data,"key"),saved=false});
-          if(cmd=="endPdf"||cmd=="chunk") {if(export!=null) export.Dispose();export=null;Send(new{action="pdfSaved",saved=false});}
+          if(cmd=="startPdf"||cmd=="endPdf"||cmd=="chunk") {if(export!=null) export.Dispose();export=null;Send(new{action="pdfSaved",saved=false});}
           Notify("操作失败，"+ex.Message);
         }
       }));

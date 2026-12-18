@@ -9,11 +9,11 @@ function frameSize(sheet, width, height, maxWidth, maxHeight) {
   return ratio
 }
 
-function officeThumb(sheet, page, wordStyles, maxWidth, maxHeight) {
+function officeThumb(sheet, page, wordStyles, maxWidth, maxHeight, slideSize) {
   // The nodes here come only from word.js / slides.js after sanitization.
   // A fresh, inert copy is independent of preview zoom and search highlighting.
-  const width = page.offsetWidth
-  const height = page.offsetHeight
+  const width = slideSize?.width || page.offsetWidth
+  const height = slideSize?.height || page.offsetHeight
   if (!width || !height) throw Error('Empty page')
   const host = document.createElement('span')
   host.style.cssText = 'width:' + width + 'px;height:' + height + 'px'
@@ -51,7 +51,7 @@ export function mountRail(container, d) {
   container.setAttribute('role','listbox')
   container.setAttribute('aria-label','页面缩略图')
   const pages = pdf ? null : fast.root
-    ? fast.root.querySelectorAll('.docx-wrapper>section.docx')
+    ? fast.pageNodes || fast.root.querySelectorAll('.docx-wrapper>section.docx')
     : d.viewport.querySelectorAll('[data-slide]>.qs-sheet')
   let wordStyles
   if (!pdf && fast.root) {
@@ -59,7 +59,7 @@ export function mountRail(container, d) {
     wordStyles.replaceSync(fast.root.getRootNode().querySelector('style').textContent)
   }
   let selected = viewer?.currentPageNumber || d.fastPage || 1
-  let width, height, stride, rotation, frame, drawing = false, closed = false
+  let width, height, stride, rotation, frame, drawing = false, closed = false, paused = false
   const rows = new Map()
   const controller = new AbortController()
   const opts = { signal:controller.signal }
@@ -67,6 +67,8 @@ export function mountRail(container, d) {
   function remove(row) {
     rows.delete(row.n)
     row.render?.cancel()
+    const canvas = row.sheet.querySelector('canvas')
+    if (canvas) canvas.width = canvas.height = 0
     row.button.remove()
     row.sheet.replaceChildren()
   }
@@ -79,7 +81,9 @@ export function mountRail(container, d) {
     button.tabIndex = -1
     button.dataset.page = n
     button.setAttribute('role','option')
-    button.setAttribute('aria-label','第 ' + n + ' 页')
+    const skip = pages?.[n-1]?.parentElement?.dataset.hiddenSlide
+    button.setAttribute('aria-label','第 ' + n + ' 页' + (skip ? '，放映时跳过' : ''))
+    if (skip) button.title = '此页已隐藏，放映时跳过'
     button.setAttribute('aria-setsize',count)
     button.setAttribute('aria-posinset',n)
     button.style.top = ((n - 1) * stride) + 'px'
@@ -92,7 +96,7 @@ export function mountRail(container, d) {
     sheet.inert = true
     frameSize(sheet,width,height,width,height)
     slot.append(sheet)
-    button.append(slot, String(n))
+    button.append(slot, skip ? n + ' · 已隐藏' : String(n))
     track.append(button)
     const row = { n, button, sheet }
     rows.set(n,row)
@@ -117,7 +121,7 @@ export function mountRail(container, d) {
 
   // Serialize PDF paints. Yield between Office page clones to preserve scrolling.
   async function draw() {
-    if (closed || drawing || !container.clientHeight) return
+    if (closed || paused || drawing || !container.clientHeight) return
     const center = (container.scrollTop + container.clientHeight / 2 - 16) / stride + .5
     const row = [...rows.values()].filter(r=>!r.started)
       .sort((a,b)=>Math.abs(a.n-center) - Math.abs(b.n-center))[0]
@@ -125,7 +129,7 @@ export function mountRail(container, d) {
     drawing = row.started = true
     try {
       if (pdf) await renderPDF(row)
-      else officeThumb(row.sheet, pages[row.n-1], wordStyles, width, height)
+      else officeThumb(row.sheet, pages[row.n-1], wordStyles, width, height, fast.slideSize)
     } catch {
       if (rows.get(row.n) === row) {
         row.sheet.textContent = '预览不可用'
@@ -139,7 +143,7 @@ export function mountRail(container, d) {
 
   function update() {
     frame = null
-    if (closed || !stride || !container.clientHeight) return
+    if (closed || paused || !stride || !container.clientHeight) return
     const lo = Math.max(1,Math.floor(container.scrollTop / stride) - 1)
     const hi = Math.min(count,Math.ceil((container.scrollTop + container.clientHeight) / stride) + 2)
     for (const row of rows.values()) if (row.n < lo || row.n > hi) remove(row)
@@ -153,11 +157,11 @@ export function mountRail(container, d) {
   }
 
   function schedule() {
-    if (!closed && frame == null) frame = requestAnimationFrame(update)
+    if (!closed && !paused && frame == null) frame = requestAnimationFrame(update)
   }
 
   function reveal() {
-    if (!stride || !container.clientHeight) return
+    if (paused || !stride || !container.clientHeight) return
     const top = (selected - 1) * stride
     const bottom = top + stride + 8
     if (top < container.scrollTop) container.scrollTop = top
@@ -172,10 +176,23 @@ export function mountRail(container, d) {
     schedule()
   }
 
+  // Inactive tabs keep their layout so a switch back is instant. Drop their
+  // duplicate DOM/canvas surfaces and cancel pending PDF paints until visible.
+  function suspend() {
+    paused = true
+    cancelAnimationFrame(frame)
+    frame = null
+    for (const row of rows.values()) remove(row)
+    container.removeAttribute('aria-activedescendant')
+  }
+
   function refresh() {
-    if (closed || !container.clientWidth || !container.clientHeight) return
+    if (closed) return
+    if (d.el?.inert || !container.clientWidth || !container.clientHeight) return suspend()
+    paused = false
     const first = viewer?.getPageView(0)?.viewport
-    const ratio = first ? first.height/first.width : pages?.[0]?.offsetHeight/pages?.[0]?.offsetWidth || 1.41
+    const natural = first || fast?.slideSize
+    const ratio = natural ? natural.height/natural.width : pages?.[0]?.offsetHeight/pages?.[0]?.offsetWidth || 1.41
     const w = Math.max(1,Math.min(ratio<1 ? 106 : 92,container.clientWidth-16))
     const h = Math.round(w * Math.max(.4,Math.min(1.55,ratio)))
     const turn = viewer?.pagesRotation || 0
@@ -215,14 +232,13 @@ export function mountRail(container, d) {
   size.observe(container)
   if (pdf) bus.on('rotationchanging',refresh)
   refresh()
-  return {select, refresh, dispose() {
+  return {select, refresh, suspend, dispose() {
     if (closed) return
     closed=true
     controller.abort()
     size.disconnect()
     if (pdf) bus.off('rotationchanging',refresh)
-    cancelAnimationFrame(frame)
-    for (const row of rows.values()) remove(row)
+    suspend()
     track.remove()
     for (const attr of ['role','aria-label','aria-activedescendant','tabindex']) container.removeAttribute(attr)
   }}

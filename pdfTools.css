@@ -78,6 +78,7 @@ html.dark dialog.pdf-tools::backdrop { background:#050b09a8; }
 .pdf-tools .pt-row .pt-icon:last-child:hover { color:var(--pt-error); background:var(--pt-alert-bg); }
 .pdf-tools .pt-num { width:23px; flex:none; color:var(--faint); text-align:center; font-variant-numeric:tabular-nums; font-size:12px; }
 .pdf-tools .pt-doc { width:32px; height:34px; color:var(--pt-error); border-radius:8px; background:var(--pt-alert-bg); }
+.pdf-tools .pt-thumb { width:46px; height:40px; flex:none; border:1px solid var(--line); border-radius:5px; object-fit:contain; background:#fff; }
 .pdf-tools .pt-meta { display:grid; min-width:0; flex:1; margin:0 6px; gap:1px; }
 .pdf-tools .pt-name, .pdf-tools .pt-detail { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .pdf-tools .pt-name { font-weight:500; }

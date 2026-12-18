@@ -1,7 +1,7 @@
 import { PDFDocument, degrees, ParseSpeeds } from 'pdf-lib';
 import {
   createElement, Files, FileText, FilePlus2, X, ArrowUp, ArrowDown, Trash2,
-  RotateCw, RotateCcw, Scissors, Download, CircleAlert, Layers, ChevronDown,
+  RotateCw, RotateCcw, Scissors, Download, CircleAlert, Layers, ChevronDown, Images, ImagePlus,
 } from 'lucide';
 
 const tools = {
@@ -12,6 +12,82 @@ const tools = {
 const loadPdf = bytes => PDFDocument.load(bytes, { updateMetadata: false, parseSpeed: ParseSpeeds.Fast });
 const whole = count => count === 1 ? '1' : '1-' + count;
 const sizeText = n => n < 1048576 ? Math.ceil(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+const MiB = 1024 * 1024;
+
+// Bound the decoded raster before allocating it. File.size alone is insufficient
+// for a highly compressed PNG. Only admit raster formats, regardless of suffix.
+function imageDimensions(bytes) {
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u16 = n => data.getUint16(n, true);
+  const u24 = n => u16(n) + (bytes[n + 2] << 16);
+  const head = data.getUint32(0);
+  if (head === 0x89504e47 && data.getUint32(4) === 0x0d0a1a0a && data.getUint32(12) === 0x49484452)
+    return [data.getUint32(16), data.getUint32(20)]; // PNG / IHDR
+  if (head === 0x47494638) return [u16(6), u16(8)]; // GIF logical screen
+  if (bytes[0] === 66 && bytes[1] === 77) // BMP CORE / INFO headers
+    return data.getUint32(14, true) === 12 ? [u16(18), u16(20)]
+      : [data.getInt32(18, true), Math.abs(data.getInt32(22, true))];
+  if (head === 0x52494646 && data.getUint32(8) === 0x57454250) {
+    switch (data.getUint32(12)) {
+      case 0x56503858: return [u24(24) + 1, u24(27) + 1]; // VP8X
+      case 0x56503820: return [u16(26) & 16383, u16(28) & 16383]; // VP8
+      case 0x5650384c: return [(u16(21) & 16383) + 1, ((u24(22) >> 6) & 16383) + 1]; // VP8L
+    }
+  }
+  if (data.getUint16(0) === 0xffd8) {
+    // JPEG: skip metadata segments and read the first start-of-frame header.
+    let p = 2;
+    while (p < bytes.length && bytes[p] === 255) {
+      while (bytes[p] === 255) p++;
+      const marker = bytes[p++], length = data.getUint16(p);
+      if (length < 2 || marker === 0xda || marker === 0xd9) break;
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker))
+        return [data.getUint16(p + 5), data.getUint16(p + 3)];
+      p += length;
+    }
+  }
+  throw new Error('format');
+}
+
+async function prepareImage(file, remaining) {
+  const size = file.size ?? file.bytes.byteLength;
+  if (size > 32 * MiB) throw new RangeError('size');
+  const raw = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : file.bytes;
+  const [w, h] = imageDimensions(raw);
+  if (!(w > 0 && h > 0) || Math.max(w, h) > 16384 || w * h > 50000000)
+    throw new RangeError('pixels');
+  // One bitmap at a time. Bake EXIF orientation and a white background into a
+  // bounded JPEG so transparent PNGs and rotated phone photos print correctly.
+  const canvas = document.createElement('canvas');
+  const bitmap = await createImageBitmap(file instanceof File ? file : new Blob([raw]), { imageOrientation: 'from-image' });
+  const { width, height } = bitmap;
+  try {
+    const scale = Math.min(1, 3200 / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  } finally {
+    bitmap.close();
+  }
+  try {
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.94));
+    if (!blob || blob.type !== 'image/jpeg') throw new Error('encode');
+    if (blob.size > remaining) throw new RangeError('budget');
+    const thumb = document.createElement('canvas');
+    const scale = 96 / Math.max(width, height);
+    thumb.width = Math.max(1, Math.round(width * scale));
+    thumb.height = Math.max(1, Math.round(height * scale));
+    thumb.getContext('2d').drawImage(canvas, 0, 0, thumb.width, thumb.height);
+    return { name: file.name, width, height, size, thumb: thumb.toDataURL('image/jpeg', 0.8),
+      bytes: new Uint8Array(await blob.arrayBuffer()) };
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
 
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
@@ -61,7 +137,17 @@ function pagesFor(text, count) {
 
 async function buildPdf(mode, files, source, pages, angle) {
   let out;
-  if (mode === 'rotate') {
+  if (mode === 'images') {
+    out = await PDFDocument.create();
+    for (const file of files) {
+      const image = await out.embedJpg(file.bytes);
+      const sheet = file.width > file.height ? [841.89, 595.28] : [595.28, 841.89];
+      const page = out.addPage(sheet);
+      const fit = Math.min((sheet[0] - 36) / file.width, (sheet[1] - 36) / file.height);
+      const width = file.width * fit, height = file.height * fit;
+      page.drawImage(image, { x: (sheet[0] - width) / 2, y: (sheet[1] - height) / 2, width, height });
+    }
+  } else if (mode === 'rotate') {
     // Work on a fresh document so cancelling Save As never accumulates rotations.
     out = await loadPdf(source.bytes);
     for (const index of pages) {
@@ -80,11 +166,14 @@ async function buildPdf(mode, files, source, pages, angle) {
 }
 
 export function showPdfTools({ initial = null, save, notify, mode = 'merge' }) {
-  if (!Object.hasOwn(tools, mode)) mode = 'merge';
+  const images = mode === 'images';
+  if (!images && !Object.hasOwn(tools, mode)) mode = 'merge';
+  const ordered = () => images || mode === 'merge';
   const files = [];
   let source = null, angle = 90, busy = false, persisting = false, field = null;
   const dialog = el('dialog', 'pdf-tools');
-  dialog.setAttribute('aria-label', 'PDF 工具');
+  const title = images ? '图片转 PDF' : 'PDF 工具';
+  dialog.setAttribute('aria-label', title);
   dialog.addEventListener('keydown', e => e.stopPropagation());
   dialog.addEventListener('cancel', e => { if (persisting) e.preventDefault(); });
   dialog.addEventListener('close', () => {
@@ -97,17 +186,30 @@ export function showPdfTools({ initial = null, save, notify, mode = 'merge' }) {
   const picker = el('input', 'pt-picker');
   picker.type = 'file';
   picker.hidden = true;
-  picker.accept = '.pdf,application/pdf';
+  picker.accept = images ? '.jpg,.jpeg,.png,.gif,.webp,.bmp' : '.pdf,application/pdf';
   picker.addEventListener('change', () => {
     const picked = Array.from(picker.files);
     picker.value = '';
     if (picked.length) read(picked);
   });
   const pick = () => { if (!busy) picker.click(); };
+  // Keep drops within this modal instead of also opening a new document tab.
+  dialog.addEventListener('dragover', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+  });
+  dialog.addEventListener('drop', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    const picked = Array.from(e.dataTransfer.files);
+    if (picked.length) read(picked);
+  });
   const tabs = el('div', 'pt-tabs');
+  tabs.hidden = images;
   tabs.setAttribute('role', 'group');
   tabs.setAttribute('aria-label', '处理方式');
-  for (const [key, [label, glyph]] of Object.entries(tools)) {
+  for (const [key, [label, glyph]] of images ? [] : Object.entries(tools)) {
     const b = button('pt-tab', () => {
       if (busy || mode === key) return;
       mode = key;
@@ -124,7 +226,7 @@ export function showPdfTools({ initial = null, save, notify, mode = 'merge' }) {
   const cancel = button('pt-cancel', close, '取消');
   const run = button('pt-save', submit);
   dialog.append(picker, el('div', 'pt-header',
-    el('span', 'pt-logo', icon(Files, 20)), el('h2', '', 'PDF 工具'), cross),
+    el('span', 'pt-logo', icon(images ? Images : Files, 20)), el('h2', '', title), cross),
     tabs, el('div', 'pt-scroll', area, error),
     el('div', 'pt-footer', status, cancel, run));
 
@@ -148,10 +250,12 @@ export function showPdfTools({ initial = null, save, notify, mode = 'merge' }) {
     report();
     const issues = [];
     const added = [];
-    const retained = mode !== 'merge' && files.length === 1 ? [] : files;
+    const retained = !ordered() && files.length === 1 ? [] : files;
+    let remaining = images ? 96 * MiB - retained.reduce((n, f) => n + f.bytes.length, 0) : 0;
     const total = retained.concat(inputs).reduce((n, f) => n + (f.size ?? f.bytes.byteLength), 0);
-    if (total > 256 * 1024 * 1024) {
-      report('所选文件总大小超过 256 MB，请选择较小的文件或分批处理。');
+    if (total > 256 * MiB || (images && retained.length + inputs.length > 100)) {
+      report(total > 256 * MiB ? '所选文件总大小超过 256 MB，请选择较小的文件或分批处理。'
+        : '一次最多处理 100 张图片，请分批转换。');
       error.scrollIntoView({ block: 'nearest' });
       return;
     }
@@ -159,36 +263,51 @@ export function showPdfTools({ initial = null, save, notify, mode = 'merge' }) {
       if (!dialog.open) return;
       lock(true, inputs.length > 1 ? '正在读取 ' + (i + 1) + ' / ' + inputs.length : '正在读取文件…');
       try {
+        if (images) {
+          const image = await prepareImage(file, remaining);
+          remaining -= image.bytes.length;
+          added.push(image);
+          continue;
+        }
         const bytes = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : file.bytes;
         const doc = await loadPdf(bytes);
         const count = doc.getPageCount();
         if (!count) throw new Error('empty');
         added.push({ name: file.name, bytes, doc, count, extract: '', rotate: whole(count) });
       } catch (e) {
-        const reason = /encrypted/i.test(e.message)
+        let reason = /encrypted/i.test(e.message)
           ? '已加密，请改用未加密的副本。' : '无法读取，请检查 PDF 是否完整。';
+        if (images) {
+          if (e.message === 'size') reason = '超过单张 32 MB 的限制，请先缩小图片。';
+          else if (e.message === 'pixels') reason = '尺寸过大。请将长边缩到 16384 像素以内，且总像素不超过 5000 万。';
+          else if (e.message === 'budget') reason = '加入后图像数据将超过 96 MB，请分批转换。';
+          else reason = '无法读取，请选择完整的 JPG、PNG、WebP、BMP 或 GIF 图片。';
+        }
         issues.push('“' + file.name + '”' + reason);
       }
     }
     if (!dialog.open) return;
     if (added.length) {
-      if (mode !== 'merge' && files.length === 1) files.length = 0;
+      if (!ordered() && files.length === 1) files.length = 0;
       files.push(...added);
-      if (!source || mode !== 'merge') source = added[0];
+      if (!source || !ordered()) source = added[0];
     }
     lock(false);
     draw();
     if (issues.length) {
       report(issues[0] + (issues.length > 1 ? ' 共有 ' + issues.length + ' 个文件未添加。' : ''));
       error.scrollIntoView({ block: 'nearest' });
-    } else if (mode === 'merge') area.querySelector('.pt-list')?.lastChild?.scrollIntoView({ block: 'nearest' });
+    } else if (ordered()) area.querySelector('.pt-list')?.lastChild?.scrollIntoView({ block: 'nearest' });
   }
 
   function summary(showErrors = true) {
     if (busy) return;
     let ready = false, text = '';
     report();
-    if (mode === 'merge') {
+    if (images) {
+      ready = files.length > 0;
+      text = ready ? '共 ' + files.length + ' 页 · 每张图片一页' : '每张图片生成一页';
+    } else if (mode === 'merge') {
       ready = files.length > 1;
       text = ready ? '合并后共 ' + files.reduce((n, f) => n + f.count, 0) + ' 页' : '至少选择 2 个 PDF';
     } else if (source) {
@@ -217,12 +336,20 @@ export function showPdfTools({ initial = null, save, notify, mode = 'merge' }) {
 
   function fileRow(file, index) {
     const row = el('div', 'pt-row');
-    if (mode === 'merge') row.append(el('span', 'pt-num', String(index + 1)));
+    if (ordered()) row.append(el('span', 'pt-num', String(index + 1)));
     const name = el('span', 'pt-name', file.name);
     name.title = file.name;
-    const details = el('span', 'pt-detail', file.count + ' 页  ·  ' + sizeText(file.bytes.length));
-    row.append(el('span', 'pt-doc', icon(FileText, 19)), el('div', 'pt-meta', name, details));
-    if (mode === 'merge') {
+    const details = el('span', 'pt-detail', images
+      ? file.width + ' × ' + file.height + '  ·  ' + (file.width > file.height ? '横向' : '纵向') + ' A4'
+      : file.count + ' 页  ·  ' + sizeText(file.bytes.length));
+    if (images) {
+      const thumb = el('img', 'pt-thumb');
+      thumb.src = file.thumb;
+      thumb.alt = '';
+      row.append(thumb);
+    } else row.append(el('span', 'pt-doc', icon(FileText, 19)));
+    row.append(el('div', 'pt-meta', name, details));
+    if (ordered()) {
       row.append(
         iconButton(ArrowUp, '上移', () => reorder(index, -1), !index),
         iconButton(ArrowDown, '下移', () => reorder(index, 1), index === files.length - 1),
@@ -246,17 +373,19 @@ export function showPdfTools({ initial = null, save, notify, mode = 'merge' }) {
     field = null;
     area.replaceChildren();
     for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.mode === mode));
-    picker.multiple = mode === 'merge';
-    run.replaceChildren(icon(Download), tools[mode][2] + '并另存');
+    picker.multiple = ordered();
+    run.replaceChildren(icon(Download), images ? '保存为 PDF' : tools[mode][2] + '并另存');
     if (!files.length) {
-      area.append(button('pt-choose', pick, el('span', 'pt-add-icon', icon(FilePlus2, 25)),
-        el('strong', '', '选择 PDF 文件'),
-        el('span', '', mode === 'merge' ? '可一次选择多个文件，添加后可调整顺序' : '从电脑中选择一个 PDF 文件')));
+      area.append(button('pt-choose', pick, el('span', 'pt-add-icon', icon(images ? ImagePlus : FilePlus2, 25)),
+        el('strong', '', images ? '选择图片，或拖到这里' : '选择 PDF 文件'),
+        el('span', '', images ? '可多选 JPG、PNG、WebP、BMP 和 GIF（仅首帧）'
+          : mode === 'merge' ? '可一次选择多个文件，添加后可调整顺序' : '从电脑中选择一个 PDF 文件')));
     } else {
-      const merge = mode === 'merge';
-      area.append(el('div', 'pt-line', el('strong', '', merge ? '合并顺序（' + files.length + '）' : '源文件'),
-        button('pt-link', pick, icon(FilePlus2, 16), !merge && files.length === 1 ? '更换文件' : '添加 PDF')));
-      if (merge) {
+      const listTitle = images ? '图片顺序' : '合并顺序';
+      area.append(el('div', 'pt-line', el('strong', '', ordered() ? listTitle + '（' + files.length + '）' : '源文件'),
+        button('pt-link', pick, icon(images ? ImagePlus : FilePlus2, 16), images ? '添加图片'
+          : !ordered() && files.length === 1 ? '更换文件' : '添加 PDF')));
+      if (ordered()) {
         area.append(el('div', 'pt-list', ...files.map(fileRow)));
       } else {
         area.append(el('div', 'pt-source', fileRow(source)));
@@ -292,6 +421,7 @@ export function showPdfTools({ initial = null, save, notify, mode = 'merge' }) {
         }
       }
       area.append(el('p', 'pt-tip', {
+        images: '按顺序生成 A4 页面，自动调整横竖方向并等比居中。透明区域铺白，图片以 JPEG 压缩，长边最多 3200 像素。',
         merge: '按从上到下的顺序合并。书签、表单和签名可能无法保留。',
         extract: '按输入顺序另存为一个 PDF。书签、表单和签名可能无法保留。',
         rotate: '仅旋转指定页面。另存后保留全部页面，原数字签名将失效。',
@@ -302,8 +432,9 @@ export function showPdfTools({ initial = null, save, notify, mode = 'merge' }) {
 
   async function submit() {
     if (busy || run.disabled) return;
-    const pages = mode !== 'merge' ? pagesFor(source[mode], source.count).pages : null;
-    const name = mode === 'merge' ? '合并文档.pdf'
+    const pages = ordered() ? null : pagesFor(source[mode], source.count).pages;
+    const name = images ? (files.length > 1 ? '图片合集.pdf' : source.name.replace(/\.[^.]+$/, '') + '.pdf')
+      : mode === 'merge' ? '合并文档.pdf'
       : source.name.replace(/\.pdf$/i, '') + ' - ' + tools[mode][2] + '页面.pdf';
     const readyText = status.textContent;
     report();
@@ -319,7 +450,7 @@ export function showPdfTools({ initial = null, save, notify, mode = 'merge' }) {
       lock(true, '请选择保存位置…');
       if (await save(result, name)) {
         dialog.close();
-        notify('已保存' + tools[mode][2] + '后的 PDF');
+        notify(images ? '已将图片保存为 PDF' : '已保存' + tools[mode][2] + '后的 PDF');
       }
     } catch {
       if (dialog.open) report(persisting ? '保存失败，请检查可用空间或换个文件夹重试。' : '未能生成 PDF，请检查文件是否完整，或减少处理的页数。');

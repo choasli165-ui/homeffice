@@ -3,49 +3,48 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://suye-document.invalid blob: data:; worker-src 'self' blob:; font-src 'self' blob: data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>素页办公</title>
+<title>homeffice办公</title>
 <link rel="stylesheet" href="pdf_viewer.css"><link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="grid.css"><link rel="stylesheet" href="pdfTools.css">
+<link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="grid.css"><link rel="stylesheet" href="pdfTools.css">
 <link rel="stylesheet" href="rail.css"><link rel="stylesheet" href="word.css"><link rel="stylesheet" href="slides.css">
 <script type="module" src="app.js"></script>
 </head><body>
-<div id="tabs" hidden></div>
+<div id="topbar">
+ <button class="brand" title="回到工作台"><img src="logo.svg" alt=""><span>homeffice<span>办公</span></span></button>
+ <nav id="tabs" aria-label="已打开的标签"></nav>
+ <button id="openTop" class="smallbtn" title="打开文件  Ctrl+O">打开</button>
+ <nav id="footnav" aria-label="帮助和偏好设置"></nav>
+ <div id="appearance"></div>
+</div>
 <div id="shell">
  <div id="home">
-  <aside class="home-sidebar">
-   <div class="brand"><span id="symbol"></span>素页办公</div>
-   <nav id="mainnav" aria-label="文档导航"></nav>
-   <div class="sidebottom">
-    <div class="engine" id="officeStatus" role="status"></div>
-    <nav id="footnav" aria-label="应用设置"></nav>
-   </div>
-  </aside>
   <main>
    <div class="wrap">
     <header class="pagehead">
      <h1 id="caption">工作台</h1>
      <label class="search"><span id="lens"></span><input id="query" placeholder="搜索文件名或路径" aria-label="搜索文件名或路径" autocomplete="off"><kbd>Ctrl K</kbd></label>
-     <button class="primary" id="openTop">打开文件</button>
-     <div id="appearance"></div>
     </header>
     <section id="start">
      <div class="dropzone">
-      <span id="upload"></span>
-      <div class="droptext"><h2>把文件拖到这里，或选择文件打开</h2><p>支持 PDF、Word、Excel、PPT、图片和文本，文件在本机处理</p></div>
       <button id="pick" class="primary"></button>
+      <div class="droptext"><h2>或拖放文件到这里</h2><p>支持文档、表格、演示、PDF、图片和文本，可同时打开多个文件</p></div>
+      <img class="folder-art" src="hero.svg" alt="">
      </div>
      <div class="shortcuts">
       <section><h2>新建</h2><div id="newgroup"></div></section>
+      <div id="templates"><h2>从模板新建</h2></div>
       <section><h2>PDF 工具</h2><div id="toolnav"></div></section>
      </div>
     </section>
     <section class="library">
      <div class="sectionhead">
-      <h2 id="listTitle">最近打开</h2><div id="filters" role="group" aria-label="按文件类型筛选"></div>
+      <nav id="mainnav" aria-label="文件记录"></nav>
+      <div id="filters" role="group" aria-label="按文件类型筛选"></div>
       <div id="listbuttons"></div>
      </div>
      <div id="files"></div>
     </section>
+    <footer class="home-foot"><button id="officeStatus" class="engine"></button><span id="privacy"></span></footer>
    </div>
   </main>
  </div>

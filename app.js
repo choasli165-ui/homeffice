@@ -1,4 +1,8 @@
-import {createElement, House, History, Star, FileOutput, Files, Scissors, RotateCw, Settings2, CircleHelp, Search, FolderOpen, LayoutGrid, List, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, X, Trash2, Plus, LoaderCircle, FileWarning, RefreshCw, Minus, Maximize, MoveHorizontal, Printer, Pencil, Copy, Save, PanelLeft, Download, Folder, Layers, Clock3, Eye, ExternalLink, Ellipsis, Sun, Moon, Monitor, Upload, ArrowUp, ArrowDown, Check, FileSearch} from 'lucide'
+import {createElement, House, History, Star, FileOutput, Files, Scissors, RotateCw, Settings2, CircleHelp, Search, FolderOpen, LayoutGrid, List, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, X, Trash2, Plus, LoaderCircle, FileWarning, RefreshCw, Minus, Maximize, MoveHorizontal, Printer, Pencil, Copy, Save, PanelLeft, Download, Folder, Layers, Clock3, Eye, ExternalLink, Ellipsis, Sun, Moon, Monitor, Play, Replace, WrapText, Check} from 'lucide'
+import {editorFind} from './editorFind.js'
+import {createPdfWriter} from './pdfWriter.mjs'
+import {mountWorkspace} from './workspace.js'
+import {key,rec,config,storeHistory,rememberPage} from './history.mjs'
 import {mountRail} from './rail.js'
 const $=s=>document.querySelector(s)
 const native=window.chrome?.webview
@@ -21,13 +25,12 @@ function notify(message){
  toastEl.textContent=message;toastEl.showPopover()
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>toastEl.hidePopover(),3400)
 }
-const docs=new Map(), key=p=>p?.toLowerCase(), rec=()=>JSON.parse(localStorage.suyeRecords||'[]')
-const config=(name)=>localStorage[name]!=='off'
-let current=null,view='home',office=null,saveComplete,untitled=0
+const docs=new Map()
+let current=null,office=null,untitled=0
+const pdfWriter=createPdfWriter(send)
 const stars=p=>!!p&&rec().some(x=>key(p)===key(x.path)&&x.star)
 function record(list){
- let n=0
- localStorage.suyeRecords=JSON.stringify(list.filter(x=>x.star||x.time&&++n<=100));listFiles()
+ storeHistory(list);listFiles()
 }
 function remember(d){
  if(!d.path)return
@@ -61,7 +64,6 @@ function applyTheme(choice=localStorage.theme||'system'){
  document.documentElement.classList.toggle('dark',dark)
  $('#appearance').replaceChildren(themeButton())
  document.querySelectorAll('.theme-choice button').forEach(b=>b.setAttribute('aria-pressed',String(b.value===choice)))
- document.querySelectorAll('#tabs .theme-btn').forEach(b=>b.replaceWith(themeButton()))
  send('theme',dark?'dark':'light')
 }
 function setTheme(choice){localStorage.theme=choice;applyTheme(choice)}
@@ -74,7 +76,14 @@ function themeButton(){
 function reportOffice(){
  const state=$('#officeStatus')
  state.classList.toggle('unavailable',!office)
- state.replaceChildren(node('span','dot'),node('div','',node('strong','',office?'LibreOffice 已就绪':'未检测到 LibreOffice'),node('span','',office?'可编辑、可核对打印版式':'可使用内置预览')))
+ state.replaceChildren(node('span','dot'),office?'LibreOffice 已就绪':'内置预览 · 未安装 LibreOffice')
+ state.title='查看本机编辑与转换组件'
+}
+function clearHistory(box){
+ confirmAction('清空最近记录','将清除打开历史和阅读进度，保留收藏及磁盘文件。','清空记录',()=>{
+  record(rec().filter(x=>x.star).map(x=>({...x,time:0,page:1})))
+  box?.close();notify('已清空最近记录')
+ })
 }
 function settings(){
  const b=dialog('偏好设置')
@@ -89,13 +98,13 @@ function settings(){
   const t=node('input');t.type='checkbox';t.checked=config(name);t.onchange=()=>{localStorage[name]=t.checked?'on':'off'}
   b.append(node('label','row',t,text))
  }
- b.append(node('p','','记录保存在这台电脑上。清空记录不会删除文件或取消收藏。'),btn(Trash2,'清空最近记录',()=>confirmAction('清空最近记录','将清除文件打开历史和阅读进度。','清空记录',()=>{record(rec().filter(x=>x.star).map(x=>({...x,time:0,page:1})));b.close();notify('已清空最近记录')}),'subtle danger'),node('h4','','本机组件'),node('p','',office?'已检测到 LibreOffice，可切换至打印版式或编辑原件。':'未检测到 LibreOffice，仍可快速阅读 DOCX、PPTX、表格与 PDF。'))
+ b.append(node('p','','记录保存在这台电脑上。清空记录不会删除文件或取消收藏。'),btn(Trash2,'清空最近记录',()=>clearHistory(b),'subtle danger'),node('h4','','本机组件'),node('p','',office?'已检测到 LibreOffice，可切换至打印版式或编辑原件。':'未检测到 LibreOffice，仍可快速阅读 DOCX、PPTX、表格与 PDF。'))
  b.showModal()
 }
 function help(){
- const b=dialog('素页办公 1.1')
- b.append(node('p','','直接拖入文件或使用「打开文件」。支持 PDF、DOC / DOCX、XLS / XLSX、PPT / PPTX、ODF、RTF、CSV、图片、TXT 与 Markdown。'),node('p','','新建和编辑办公文档会打开 LibreOffice 窗口。需要分享给 Office 用户时，在编辑窗口中另存为 DOCX、XLSX 或 PPTX。保存后回到此处刷新预览。点击左侧缩略图可跳页，在「更多操作」中可以打开原文件所在目录。'),node('p','','点击「转为 PDF」保存打印版式。表格预览显示已保存的值，需计算公式、查看图表或打印表格时请点「编辑」。'))
- for(const [a,k] of [['打开文件','Ctrl + O'],['新建文本','Ctrl + N'],['搜索文件','Ctrl + K'],['查找内容','Ctrl + F'],['保存文本 / 另存为','Ctrl + S / Ctrl + Shift + S'],['打印文档','Ctrl + P'],['关闭标签','Ctrl + W']])b.append(node('div','row',a,node('kbd','',k)))
+ const b=dialog('homeffice办公 1.2')
+ b.append(node('p','','直接拖入文件或使用「打开文件」。支持 PDF、DOC / DOCX、XLS / XLSX、PPT / PPTX、ODF、RTF、CSV、图片、TXT 与 Markdown。'),node('p','','新建和编辑办公文档会打开 LibreOffice 窗口。需要分享给 Office 用户时，在编辑窗口中另存为 DOCX、XLSX 或 PPTX。保存后回到此处刷新预览。点击左侧缩略图可跳页，在「更多操作」中可以打开原文件所在目录。'),node('p','','使用「文档转 PDF」保存打印版式。表格预览显示已保存的值，需计算公式、查看图表或打印表格时请点「编辑」。'))
+ for(const [a,k] of [['打开文件','Ctrl + O'],['新建文本','Ctrl + N'],['搜索文件','Ctrl + K'],['查找内容','Ctrl + F'],['保存文本 / 另存为','Ctrl + S / Ctrl + Shift + S'],['文本替换','Ctrl + H'],['表格定位','Ctrl + G'],['从当前页放映','F5'],['从头放映','Shift + F5'],['打印文档','Ctrl + P'],['关闭标签','Ctrl + W']])b.append(node('div','row',a,node('kbd','',k)))
  b.showModal()
 }
 const formats={
@@ -112,20 +121,7 @@ function fileIcon(kind,size=32){
  badge.setAttribute('aria-hidden','true')
  return badge
 }
-const nav=[['home',House,'工作台'],['recent',Clock3,'最近打开'],['stars',Star,'我的收藏']]
 const pick=(kind='',intent='')=>send('open',kind,'',{intent})
-$('#symbol').append(icon(Layers,20))
-$('#upload').append(icon(Upload,22))
-for(const [k,ico,title] of nav){
- const action=btn(ico,title,()=>go(k),'','',18)
- if(k!=='home')action.append(node('span','count'))
- $('#mainnav').append(action)
-}
-for(const [mode,ico,label] of [['export',FileOutput,'转为 PDF'],['merge',Files,'合并'],['extract',Scissors,'提取页面'],['rotate',RotateCw,'旋转页面']]){
- const b=btn(null,'',()=>mode==='export'?exportChoice():pdfTools(mode),'action',mode==='merge'?'合并 PDF':label)
- b.append(node('span','tool-icon',icon(ico,18)),label)
- $('#toolnav').append(b)
-}
 function exportChoice(){
  const b=dialog('文档转 PDF')
  b.append(node('p','','选择一种文档，在预览完成后指定 PDF 的保存位置。'))
@@ -135,119 +131,19 @@ function exportChoice(){
  }
  b.showModal()
 }
-$('#footnav').append(btn(CircleHelp,'使用帮助',help,''),btn(Settings2,'偏好设置',settings,''))
-$('#lens').append(icon(Search,17))
-$('#pick').append(icon(FolderOpen,19),'选择文件',node('kbd','','Ctrl O'))
-$('#openTop').prepend(icon(FolderOpen,17))
-$('#pick').onclick=$('#openTop').onclick=()=>pick()
-for(const k of ['word','sheet','slides','text']){
- const b=btn(null,'',()=>k==='text'?newText():launch(k),'action',k==='text'?'新建纯文本或 Markdown 文档':'在 LibreOffice 中新建'+formats[k][0])
- b.append(fileIcon(k,30),formats[k][0])
- $('#newgroup').append(b)
-}
+$('#footnav').append(ib(CircleHelp,'使用帮助',help),ib(Settings2,'偏好设置',settings))
 function launch(kind,d){
- if(!office)return notify('此功能需要安装 LibreOffice。')
+ if(!office){
+  const box=dialog('需要 LibreOffice')
+  box.append(node('p','',d?'在本机安装 LibreOffice 后即可编辑此文件。也可以使用其他应用打开原件。':'在本机安装 LibreOffice 后即可新建空白办公文件。你也可以先从工作台的模板创建文件，或使用内置文本编辑器。'))
+  if(d)box.append(btn(ExternalLink,'用其他应用打开',()=>{box.close();send('alternate','',d.id)},'primary'))
+  else box.append(btn(FileOutput,'新建纯文本',()=>{box.close();newText()},'primary'))
+  box.showModal();return
+ }
  send(d?'edit':'new',kind,d?.id);notify('正在打开 LibreOffice 编辑窗口…')
 }
-let filter='all',sortBy='time',ascending=false
-function go(v,clear=true){
- view=v
- if(clear){$('#query').value='';filter='all'}
- activate(null);$('main').scrollTop=0
-}
 const fmtSize=n=>n<1024?n+' B':n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB'
-function when(t){
- if(!t)return '—'
- const now=new Date(),then=new Date(t)
- const zero=new Date(now.getFullYear(),now.getMonth(),now.getDate())
- const yesterday=new Date(zero);yesterday.setDate(zero.getDate()-1)
- const stamp=then.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
- if(then>=zero)return '今天 '+stamp
- if(then>=yesterday)return '昨天 '+stamp
- return (then.getFullYear()===now.getFullYear()?'':then.getFullYear()+'年')+(then.getMonth()+1)+'月'+then.getDate()+'日'
-}
-const groups=[['all','全部'],['pdf','PDF'],['word','文档'],['sheet','表格'],['slides','演示'],['other','其他']]
-for(const [type,label] of groups){
- const b=btn(null,label,()=>{filter=type;listFiles()},'filter')
- b.value=type;$('#filters').append(b)
-}
-function listFiles(){
- const grid=localStorage.layout==='grid',q=$('#query').value.trim().toLowerCase().replaceAll('/','\\')
- const home=view==='home'&&!q,records=rec()
- $('#start').hidden=!home;$('#openTop').hidden=home
- $('#caption').textContent=nav.find(x=>x[0]===view)[2]
- const counts=[0,records.filter(r=>r.time).length,records.filter(r=>r.star).length]
- Array.from($('#mainnav').children).forEach((b,i)=>{
-  const active=view===nav[i][0]
-  b.classList.toggle('active',active)
-  if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
-  if(i)b.lastElementChild.textContent=counts[i]
- })
- let items=records.filter(r=>view==='stars'?r.star:view==='home'&&q||r.time)
-  .filter(r=>!q||key(r.path).includes(q)||key(r.name).includes(q))
-  .filter(r=>filter==='all'||(filter==='other'?['image','text'].includes(r.kind):r.kind===filter))
- const order=ascending?1:-1
- items.sort((a,b)=>order*(sortBy==='name'?a.name.localeCompare(b.name,'zh-CN',{numeric:true}):(a[sortBy]||0)-(b[sortBy]||0)))
- $('#listTitle').textContent=q?'搜索结果 ('+items.length+')':home?'最近打开':view==='stars'?'收藏文件':'全部记录'
- for(const b of $('#filters').children)b.setAttribute('aria-pressed',String(b.value===filter))
- const f=$('#files'),b=$('#listbuttons');b.replaceChildren();f.replaceChildren()
- if(home&&counts[1]){
-  b.append(btn(null,'查看全部',()=>go('recent',false),'smallbtn allfiles'))
-  items=items.slice(0,6)
- }
- const layout=k=>{localStorage.layout=k;listFiles()}
- const switcher=node('div','switcher')
- for(const [v,label,ico] of [['list','列表视图',List],['grid','网格视图',LayoutGrid]]){
-  const control=ib(ico,label,()=>layout(v),grid===(v==='grid'))
-  control.setAttribute('aria-pressed',String(grid===(v==='grid')))
-  switcher.append(control)
- }
- if(counts[1]||counts[2])b.append(switcher)
- f.className=grid&&items.length?'tiles':''
- if(!items.length){
-  const filtered=q||filter!=='all'
-  const e=node('div','empty',node('div','empty-art',icon(filtered?FileSearch:view==='stars'?Star:History,28)))
-  e.append(node('strong','',filtered?'没有匹配的文件':view==='stars'?'还没有收藏文件':'暂无最近打开的文件'))
-  if(filtered)e.append(btn(null,'清除搜索和筛选',()=>{$('#query').value='';filter='all';listFiles()},'smallbtn'))
-  else e.append(node('small','',view==='stars'?'点击文件旁的星标，即可在这里找到它':config('remember')?'打开过的文件会显示在这里，方便下次继续阅读':'已在偏好设置中关闭文件记录'))
-  f.append(e);return
- }
- if(!grid){
-  const heads=node('div','colnames')
-  for(const [col,name] of [['name','名称'],['size','大小'],['time','上次打开']]){
-   const button=btn(null,name,()=>{
-    ascending=col===sortBy?!ascending:col==='name'
-    sortBy=col;listFiles()
-   },'sort','按'+name+'排序')
-   if(sortBy===col)button.append(icon(ascending?ArrowUp:ArrowDown,13))
-   heads.append(button)
-  }
-  f.append(heads)
- }
- for(const r of items){
-  const open=()=>send('recent',r.path),entry=node('div',grid?'tile':'fileline')
-  const main=btn(null,'',open,'row',r.path)
-  const dir=r.path.slice(0,r.path.lastIndexOf('\\'))||r.path
-  main.append(fileIcon(r.kind),node('div','meta',node('strong','',r.name),node('small','',grid?fmtSize(r.size)+'  ·  '+when(r.time):dir)))
-  const actions=node('div','file-actions',ib(Star,r.star?'取消收藏':'添加收藏',()=>toggle(r)))
-  actions.firstChild.classList.toggle('lit',!!r.star)
-  if(view!=='stars'&&r.time)actions.append(ib(X,'从最近记录移除，保留原文件',()=>record(rec().map(x=>x.path===r.path?{...x,time:0,page:1}:x))))
-  entry.append(main)
-  if(!grid){
-   const date=node('span','last-open',when(r.time))
-   if(r.time)date.title=new Date(r.time).toLocaleString('zh-CN')
-   entry.append(node('span','',fmtSize(r.size)),date)
-  }
-  entry.append(actions)
-  entry.onclick=e=>{if(!e.target.closest('button'))open()}
-  f.append(entry)
- }
-}
-$('#query').oninput=listFiles
-$('#query').onkeydown=e=>{
- if(e.key==='Escape'){$('#query').value='';filter='all';listFiles()}
- if(e.key==='Enter'&&!e.isComposing)$('#files button.row')?.click()
-}
+const {go,listFiles}=mountWorkspace({$,node,icon,ib,btn,send,activate,record,toggle,clearHistory,fmtSize,fileIcon,pick,newText,launch,pdfTools,exportChoice,settings})
 window.addEventListener('storage',e=>{
  if(e.key==='theme')applyTheme()
  if(e.key==='suyeRecords'||e.key==='layout'){listFiles();if(current)tools(current)}
@@ -256,21 +152,10 @@ systemDark.addEventListener('change',()=>applyTheme())
 async function pdfTools(mode,d){
  try {
   const {showPdfTools}=await import('./pdfTools.js')
+  if(d&&d.size>256*1024*1024)return notify('PDF 工具的输入文件上限为 256 MB。')
   const initial=d?{name:d.name,bytes:await read(d)}:null
-  showPdfTools({mode,initial,notify,save:async(bytes,suggested)=>{
-   if(saveComplete)return false
-   const done=new Promise(resolve=>saveComplete=resolve)
-   send('startPdf')
-   for(let i=0;i<bytes.length;i+=196608){
-    const chunk=bytes.subarray(i,i+196608)
-    let raw=''
-    for(let j=0;j<chunk.length;j+=16384)raw+=String.fromCharCode(...chunk.subarray(j,j+16384))
-    send('chunk',btoa(raw))
-    if(i%3145728===0)await new Promise(r=>setTimeout(r,0))
-   }
-   send('endPdf',suggested,d?.id);return done
-  }})
- }catch(e){notify('无法载入 PDF，请重新打开文件。')}
+  showPdfTools({mode,initial,notify,save:(bytes,name)=>pdfWriter.write(bytes,name,d?.id)})
+ }catch(e){notify('无法载入文件，请确认原文件仍可读取。')}
 }
 
 
@@ -299,13 +184,14 @@ function openMenu(anchor,entries){
  menu.firstElementChild?.focus({preventScroll:true})
 }
 function drawTabs(){
- const tabs=$('#tabs');tabs.hidden=!docs.size
+ const tabs=$('#tabs')
+ $('#openTop').hidden=true
  let row=node('div','tabrow')
  tabs.replaceChildren(btn(House,'工作台',()=>go('home'),'tab home'+(!current?' current':'')),row,ib(Plus,'打开文件  Ctrl+O',()=>pick()))
  row.onwheel=e=>{row.scrollLeft+=e.deltaY}
  const choose=ib(ChevronDown,'所有已打开的文件',e=>openMenu(e.currentTarget,[...docs.values()].map(d=>[d===current?Check:null,d.name,()=>activate(d),d.path])))
  choose.classList.add('choose-tab');choose.hidden=docs.size<2
- tabs.append(choose,themeButton())
+ tabs.append(choose)
  for(const d of docs.values()){
   const t=node('div','tab'+(current===d?' current':''))
   const b=btn(null,'',()=>activate(d),'',d.path||d.name)
@@ -314,10 +200,16 @@ function drawTabs(){
   t.onauxclick=e=>{if(e.button===1)close(d)}
   row.append(t)
  }
- row.querySelector('.current')?.scrollIntoView({block:'nearest',inline:'nearest'})
+ revealActiveTab()
 }
+function revealActiveTab(){
+ $('#tabs .tabrow .current')?.scrollIntoView({block:'nearest',inline:'nearest'})
+}
+new ResizeObserver(revealActiveTab).observe($('#tabs'))
 function activate(d){
  if(current!==d){
+  current?.fast?.stopPresent?.()
+  current?.rail?.suspend()
   current?.el.classList.remove('live')
   current?.el.setAttribute('inert','')
   current=d
@@ -333,8 +225,8 @@ function activate(d){
 }
 function close(d,force=false){
  if(!docs.has(d.id))return
+ if(d.saving)return notify('正在保存文本，请稍候。')
  if(d.dirty&&!force)return confirmAction('放弃未保存的更改？',d.name+' 的更改尚未保存。取消后可按 Ctrl + S 保存。','放弃更改',()=>close(d,true))
- if(d.pdf||d.fastPage)rememberPage(d)
  docs.delete(d.id);d.aborter.abort();releaseMode(d)
  if(d.src)URL.revokeObjectURL(d.src)
  d.el.remove()
@@ -344,6 +236,7 @@ function close(d,force=false){
 }
 function attach(d){
  d.aborter=new AbortController()
+ d.previewAbort=new AbortController()
  d.el=node('section','doc')
  d.toolbar=node('div','toolbar')
  d.main=node('div','content')
@@ -368,16 +261,29 @@ function error(d,message){
  tools(d)
 }
 function refresh(d,intent=''){
+ if(d.saving)return notify('正在保存文本，请稍候。')
+ if(d.missing)return notify('原文件已移动或删除，请先恢复文件。')
  const reload=()=>{close(d,true);send('recent',d.path,'',{intent})}
  if(d.dirty)return confirmAction('重新载入文件？','将放弃未保存的文本更改。','重新载入',reload)
  reload()
 }
-function changed(d){
- d.stale=true
- d.el.querySelector('.stale:not(.mismatch)')?.remove()
- d.reading.before(node('div','stale','原文件已在其他窗口中更改。',btn(RefreshCw,'刷新预览',()=>refresh(d))))
+function changed(d,{missing=false,restored=false}){
+ d.stale=!restored;d.missing=missing
+ d.changeBanner?.remove()
+ if(restored)return
+ const banner=d.changeBanner=node('div','stale',missing?'原文件已移动或删除，当前预览已保留。':'原文件已在其他窗口中更改。')
+ if(!missing)banner.append(btn(RefreshCw,'刷新预览',()=>refresh(d)))
+ if(d.editor)banner.append(btn(FileOutput,'另存为副本',()=>saveText(d,true)))
+ d.reading.before(banner)
+}
+function present(d,fromStart=false){
+ if(!d.fast?.present||d.fast.presenting)return
+ const started=d.fast.present({from:fromStart?1:currentPage(d),onExit:()=>send('fullscreen','off')})
+ if(started)send('fullscreen','on')
+ else notify('没有可放映的幻灯片。')
 }
 function exportPdf(d){
+ if(d.busy||d.switching)return notify('正在转换，请稍候再试。')
  if(d.stale)return refresh(d,'export')
  if(['word','slides','sheet'].includes(d.kind)&&!['csv','tsv'].includes(d.ext))send('export','',d.id)
  else notify('请打开 Word、Excel 或演示文稿进行转换。')
@@ -418,7 +324,7 @@ function syncRail(d){
 }
 function fitWord(d,widthOnly=false){
  if(!d.fast?.root)return
- const pages=d.fast.root.querySelectorAll('.docx-wrapper>section.docx')
+ const pages=d.fast.pageNodes||d.fast.root.querySelectorAll('.docx-wrapper>section.docx')
  const w=pages[currentPage(d)-1]?.offsetWidth||pages[0]?.offsetWidth
  if(!w)return
  const scale=Math.floor(100*(d.viewport.clientWidth-10)/(w+40))
@@ -465,6 +371,10 @@ function tools(d){
   }
   if(d.pdf||d.img)more.push([Maximize,'适合整页',()=>zoom(d,'page-fit')])
   if(d.pdf)more.push([RotateCw,'顺时针旋转视图',()=>d.viewer.pagesRotation=(d.viewer.pagesRotation+90)%360])
+  if(d.fast?.present){
+   b.append(btn(Play,'放映',()=>present(d),'subtle show-slides','从当前页放映  F5',15))
+   more.push([Play,'从头放映  Shift+F5',()=>present(d,true)])
+  }
   if(d.kind!=='image'){
    const open=!!d.find&&!d.find.hidden
    d.findBtn=ib(Search,'查找内容  Ctrl+F',()=>d.find&&!d.find.hidden?endFind(d):findbar(d),open)
@@ -505,7 +415,20 @@ function tools(d){
    out.disabled=!!(d.busy||d.switching);b.append(out)
   }
   b.append(btn(Pencil,'编辑',()=>launch('',d),'primary','用 LibreOffice 编辑原文件',16))
+ }else if(d.kind==='image'&&d.ready){
+  b.append(btn(FileOutput,'转为 PDF',()=>pdfTools('images',d),'primary','图片转 PDF'))
  }else if(d.kind==='text'&&d.ready){
+  if(d.editing){
+   b.append(ib(Replace,'查找和替换  Ctrl+H',()=>openEditorFind(d,true)))
+   const wrap=ib(WrapText,'自动换行',()=>{
+    d.editor.wrap=d.editor.wrap==='off'?'soft':'off'
+    localStorage.wrap=d.editor.wrap==='off'?'off':'on'
+    wrap.classList.toggle('active',d.editor.wrap!=='off')
+    wrap.setAttribute('aria-pressed',String(d.editor.wrap!=='off'))
+   },d.editor.wrap!=='off')
+   wrap.setAttribute('aria-pressed',String(d.editor.wrap!=='off'))
+   b.append(wrap)
+  }
   b.append(btn(d.editing?Eye:Pencil,d.editing?'预览':'编辑',()=>toggleEditing(d),'subtle'))
   if(d.editing||d.dirty)b.append(ib(FileOutput,'另存为  Ctrl+Shift+S',()=>saveText(d,true)),btn(Save,'保存',()=>saveText(d),'primary','以 UTF-8 保存  Ctrl+S'))
  }
@@ -565,9 +488,13 @@ function runSearch(d,direction){
  }
  showCount(d,{current:d.match+1,total:d.matches.length})
 }
+function openEditorFind(d,replace=false){
+ if(!d.editing)toggleEditing(d)
+ editorFind(d,{node,btn,ib,icon,notify},replace)
+}
 function findbar(d){
  if(!d?.ready||d.kind==='image')return
- if(d.editing)toggleEditing(d)
+ if(d.editing)return openEditorFind(d)
  if(!d.find){
   d.query=node('input');d.query.placeholder='查找内容'
   d.counter=node('span')
@@ -587,11 +514,6 @@ function endFind(d){
   if(d.bus)d.bus.dispatch('findbarclose',{source:d})
   else runSearch(d,0)
  }
-}
-function rememberPage(d){
- if(!d.path||(!d.viewer&&!d.fastPage)||!config('resume')||!config('remember'))return
- const list=rec(),r=list.find(x=>x.path===d.path)
- if(r){r.page=d.viewer?.currentPageNumber||d.fastPage;localStorage.suyeRecords=JSON.stringify(list)}
 }
 async function loadPdf(d,bytes){
  const pdf=await import('/pdf.js')
@@ -618,14 +540,17 @@ async function loadPdf(d,bytes){
  const container=node('div','viewport',node('div','pdfViewer'))
  container.tabIndex=0
  d.main.replaceChildren(container)
- const viewer=d.viewer=new PDFViewer({container,eventBus:bus,linkService:links,findController:finder,imageResourcesPath:'/images/',enableAutoLinking:false,annotationMode:pdf.AnnotationMode.ENABLE,abortSignal:d.aborter.signal})
+ const viewer=d.viewer=new PDFViewer({container,eventBus:bus,linkService:links,findController:finder,imageResourcesPath:'/images/',enableAutoLinking:false,annotationMode:pdf.AnnotationMode.ENABLE,abortSignal:d.previewAbort.signal})
  links.setViewer(viewer);links.setDocument(doc)
  bus.on('pagechanging',({pageNumber})=>{syncPage(d,pageNumber);rememberPage(d)})
  bus.on('scalechanging',({scale})=>{d.zoom=Math.round(scale*100);if(d.zoomLabel)d.zoomLabel.textContent=d.zoom+'%'})
  bus.on('updatefindmatchescount',e=>showCount(d,e.matchesCount))
  bus.on('updatefindcontrolstate',e=>showCount(d,e.matchesCount))
  await new Promise((resolve,reject)=>{
+  const signal=d.previewAbort.signal
+  signal.addEventListener('abort',()=>reject(signal.reason),{once:true})
   bus.on('pagesinit',()=>{
+   if(signal.aborted)return
    viewer.currentScaleValue=d.kind==='slides'?'page-fit':'auto'
    const last=rec().find(x=>key(x.path)===key(d.path))?.page
    if(last>1&&last<=doc.numPages&&config('resume'))viewer.currentPageNumber=last
@@ -646,6 +571,7 @@ function newText(){
 function initText(d,content){
  d.editor=node('textarea','editing')
  d.editor.value=content;d.original=d.editor.value
+ d.editor.wrap=config('wrap')?'soft':'off'
  d.editor.hidden=true;d.editor.spellcheck=false;d.editor.placeholder='在此输入文本…'
  d.editor.oninput=()=>{let dirty=d.original!==d.editor.value;if(dirty!==d.dirty){d.dirty=dirty;drawTabs()}showStatus(d)}
  d.article=node('article','article')
@@ -659,6 +585,8 @@ function renderText(d){
  }else d.article.textContent=d.editor.value
 }
 function toggleEditing(d){
+ if(d.saving)return
+ if(d.sourceFind)d.sourceFind.box.hidden=true
  endFind(d)
  d.editing=!d.editing
  d.editor.hidden=!d.editing;d.article.hidden=d.editing
@@ -669,13 +597,18 @@ function toggleEditing(d){
 function saveText(d,as=false){
  if(d.saving)return
  if(d.otherEncoding&&!as)return confirmAction('另存为 UTF-8 文本','检测到原文件使用其他编码。为保留原有编码的文件，请另选文件名。','选择位置',()=>saveText(d,true))
- d.saving=true
+ d.saving=true;d.editor.readOnly=true
  const text=d.editor.value.replace(/\n/g,d.eol||'\r\n')
- send('textSave',as?'as':'',d.id,{key:d.id,text})
+ if(text.length>8388608||new TextEncoder().encode(text).length>8388608){
+  d.editor.readOnly=false;d.saving=false
+  return notify('文本超过 8 MB，请分成较小的文件保存。')
+ }
+ try{send('textSave',as?'as':'',d.id,{key:d.id,text})}
+ catch{d.editor.readOnly=false;d.saving=false;notify('未能开始保存，请重试。')}
 }
 function afterTextSave(m){
  const d=docs.get(m.key);if(!d)return
- d.saving=false
+ d.saving=false;d.editor.readOnly=false
  if(!m.saved)return
  notify('文本已保存')
  d.dirty=false
@@ -683,7 +616,7 @@ function afterTextSave(m){
   close(d,true);send('recent',m.path,'',{intent:'textEdit'})
  }else{
   d.original=d.editor.value;d.size=m.size;d.otherEncoding=false;d.stale=false
-  d.el.querySelector('.stale')?.remove()
+  d.changeBanner?.remove();d.missing=false
   remember(d);drawTabs();tools(d)
  }
 }
@@ -694,7 +627,11 @@ async function read(d,printed=false){
 }
 const canQuick=d=>['docx','docm','dotx','dotm','pptx','pptm','ppsx','ppsm','potx','potm'].includes(d.ext)||d.kind==='sheet'&&!['et','ett'].includes(d.ext)
 function releaseMode(d){
- endFind(d);d.find?.remove()
+ if(d.ready&&(d.viewer||d.fastPage))rememberPage(d,true)
+ if(d.find&&!d.find.hidden)endFind(d)
+ d.find?.remove()
+ d.previewAbort.abort()
+ if(docs.has(d.id))d.previewAbort=new AbortController()
  d.rail?.dispose();d.rail=null;d.railEl.hidden=true
  d.fast?.dispose();d.grid?.dispose();d.resize?.disconnect()
  d.manualZoom=false;d.fitWidth=false
@@ -731,14 +668,13 @@ async function failedLayout(d,message){
  if(docs.has(d.id))error(d,message)
 }
 async function openLayout(d){
- d.switching=false
  try{
   const bytes=await read(d,true)
   if(!docs.has(d.id))return
-  releaseMode(d)
+  releaseMode(d);tools(d)
   await loadPdf(d,bytes)
   if(!docs.has(d.id))return
-  d.ready=true;tools(d);remember(d)
+  d.switching=false;d.ready=true;tools(d);remember(d)
   if(d.intent==='export'){d.intent='';exportPdf(d)}
   if(d.printAfter){d.printAfter=false;printDoc(d)}
  }catch(e){if(docs.has(d.id))failedLayout(d,'无法显示打印版式，请用其他应用打开。')}
@@ -749,23 +685,13 @@ async function quickOffice(d,bytes){
  const onPage=n=>{d.fastPage=n;syncPage(d,n);rememberPage(d)}
  if(d.kind==='word'){
   const {mountWord}=await import('./word.js')
-  const word=d.fast=await mountWord(container,bytes,d.ext)
-  d.article=word.root
-  const pages=[...word.root.querySelectorAll('.docx-wrapper>section.docx')]
-  word.go=n=>{const target=pages[n-1];if(target)container.scrollTop+=target.getBoundingClientRect().top-container.getBoundingClientRect().top-16}
-  let ticking=false
-  container.onscroll=()=>{if(!ticking){ticking=true;requestAnimationFrame(()=>{
-   ticking=false
-   if(d.fast!==word)return
-   const y=container.getBoundingClientRect().top+container.clientHeight*.42
-   const i=pages.findIndex(x=>x.getBoundingClientRect().bottom>=y)
-   if(i>=0&&d.fastPage!==i+1)onPage(i+1)
-  })}}
+  const word=d.fast=await mountWord(container,bytes,d.ext,d.previewAbort.signal)
+  word.onPage=onPage;d.article=word.root
   d.resize=new ResizeObserver(()=>{if(d.ready&&!d.manualZoom&&d.viewport?.clientWidth)fitWord(d,d.fitWidth)})
   d.resize.observe(container)
  }else{
   const {mountSlides}=await import('./slides.js')
-  d.fast=await mountSlides(container,bytes,['pptx','pptm','ppsx'].includes(d.ext)?d.ext:'pptx')
+  d.fast=await mountSlides(container,bytes,['pptx','pptm','ppsx'].includes(d.ext)?d.ext:'pptx',d.previewAbort.signal)
   d.fast.onPage=onPage;d.article=container
  }
  const last=config('resume')&&rec().find(x=>key(x.path)===key(d.path))?.page
@@ -812,7 +738,7 @@ async function load(d,force=false){
   if(d.intent==='textEdit'&&d.kind==='text')toggleEditing(d)
   d.intent=''
  }catch(e){
-  if(!docs.has(d.id))return
+  if(!docs.has(d.id)||e.name==='AbortError')return
   const message=/[\u4e00-\u9fa5]/.test(e.message)?e.message:'文件可能已损坏、被加密或与扩展名不符。'
   if(canQuick(d)&&!['csv','tsv'].includes(d.ext)&&!d.noQuick){
    d.noQuick=true
@@ -827,6 +753,7 @@ let printing=false
 async function printDoc(d){
  if(!d.ready||printing)return
  if(d.grid&&['csv','tsv'].includes(d.ext))return notify('请点击「编辑」，在 LibreOffice 的文件菜单中设置打印区域并打印。')
+ if(d.busy||d.switching)return notify('正在转换，请稍候再试。')
  if(d.fast||d.grid){d.printAfter=true;layout(d);return}
  const hold=$('#print'),urls=[]
  let cancelled=false,box
@@ -871,13 +798,16 @@ native?.addEventListener('message',({data:m})=>{
   case 'layoutError':if(d)failedLayout(d,m.message);break
   case 'toast':notify(m.message);break
   case 'error':if(d)error(d,m.message);break
-  case 'changed':if(d)changed(d);break
+  case 'changed':if(d)changed(d,m);break
   case 'exporting':if(d){d.busy=m.busy;tools(d)}break
-  case 'pdfSaved':saveComplete?.(m.saved);saveComplete=null;break
+  case 'pdfReady':pdfWriter.next(m.offset);break
+  case 'pdfSaved':pdfWriter.finish(m.saved);break
   case 'textSaved':afterTextSave(m);break
   case 'beforeQuit':{
-   const leave=()=>{docs.forEach(d=>rememberPage(d));send('quit')}
-   if(Array.from(docs.values()).some(d=>d.dirty))confirmAction('退出素页办公？','有未保存的文本更改。退出后这些更改将丢失。','放弃更改并退出',leave)
+   if(current?.fast?.presenting){current.fast.stopPresent();break}
+   if(pdfWriter.busy||Array.from(docs.values()).some(d=>d.saving)){notify('保存完成后即可退出。');break}
+   const leave=()=>{docs.forEach(d=>rememberPage(d,true));send('quit')}
+   if(Array.from(docs.values()).some(d=>d.dirty))confirmAction('退出homeffice办公？','有未保存的文本更改。退出后这些更改将丢失。','放弃更改并退出',leave)
    else leave()
    break
   }
@@ -893,12 +823,15 @@ window.onkeydown=e=>{
   else if(k==='k'||(!d&&k==='f')){go('home');$('#query').focus();$('#query').select()}
   else if(k==='w'&&d)close(d)
   else if(k==='f'&&d)findbar(d)
+  else if(k==='h'&&d?.ready&&d.kind==='text'&&!d.saving)openEditorFind(d,true)
   else if(k==='p'&&d)printDoc(d)
   else if(k==='s'&&d?.ready&&d.kind==='text')saveText(d,e.shiftKey)
   else if(['=','+','-','0'].includes(k)&&d)zoom(d,k==='0'?100:d.zoom+(k==='-'?-10:10))
   else if(k==='tab'&&docs.size){const arr=[null,...docs.values()];activate(arr[(arr.indexOf(d)+(e.shiftKey?-1:1)+arr.length)%arr.length])}
   else return
- }else if(k==='escape'&&d?.find&&!d.find.hidden)endFind(d)
+ }else if(k==='f5'&&d?.fast?.present)present(d,e.shiftKey)
+ else if(k==='escape'&&d?.sourceFind&&!d.sourceFind.box.hidden)d.sourceFind.exit()
+ else if(k==='escape'&&d?.find&&!d.find.hidden)endFind(d)
  else if(d?.fast?.pages&&!e.target.matches('input,textarea')){
   if(['arrowright','pagedown'].includes(k))d.jump(d.fastPage+1)
   else if(['arrowleft','pageup'].includes(k))d.jump(d.fastPage-1)
@@ -932,5 +865,6 @@ window.addEventListener('drop',e=>{
  const files=[...e.dataTransfer.files];if(files.length)native?.postMessageWithAdditionalObjects({cmd:'drop'},files)
 })
 applyTheme()
+drawTabs()
 listFiles()
 send('ready')

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
@@ -53,7 +54,8 @@ namespace Suye
 </item>
 </oor:items>";
 
-        public static string ConvertToPdf(string source, string outputDirectory, CancellationToken cancellation, string actualExtension = null)
+        public static string ConvertToPdf(string source, string outputDirectory, CancellationToken cancellation,
+                                          string actualExtension = null, Func<string, string> reusePreview = null)
         {
             cancellation.ThrowIfCancellationRequested();
             string exe = FindOffice();
@@ -76,12 +78,19 @@ namespace Suye
             try
             {
                 Directory.CreateDirectory(scratch);
+                // A snapshot prevents lock files beside the original. Its fixed name
+                // also avoids passing arbitrary punctuation to the LO command parser.
+                string digest = CopyDocument(source, copy, ext, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                if (reusePreview != null)
+                {
+                    string cached = reusePreview(digest);
+                    if (cached != null) return cached;
+                }
                 Directory.CreateDirectory(Path.Combine(profile, "user"));
                 File.WriteAllText(Path.Combine(profile, "user", "registrymodifications.xcu"),
                                   Profile, new UTF8Encoding(false));
-                // A snapshot prevents lock files beside the original. Its fixed name
-                // also avoids passing arbitrary punctuation to the LO command parser.
-                CopyDocument(source, copy, ext, cancellation);
+                cancellation.ThrowIfCancellationRequested();
                 string args = "\"-env:UserInstallation=" + new Uri(profile).AbsoluteUri +
                     "\" -env:CrashDumpEnable=false --headless --nologo --nodefault --norestore --nofirststartwizard" +
                     " --convert-to pdf --outdir \"" + scratch + "\" \"" + copy + "\"";
@@ -107,11 +116,15 @@ namespace Suye
             catch (UnauthorizedAccessException) { }
         }
 
-        static void CopyDocument(string source, string copy, string ext, CancellationToken cancellation)
+        // Hash the exact bytes sent to LibreOffice, in one pass. Release the source
+        // before starting the converter so a long layout never blocks normal edits.
+        static string CopyDocument(string source, string copy, string ext, CancellationToken cancellation)
         {
-            using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (FileStream output = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var sha = SHA256.Create())
             {
+                if (input.Length > 536870912) throw new InvalidDataException("单个文件大小不能超过 512 MB。");
                 byte[] buf = new byte[131072];
                 int count = input.Read(buf, 0, buf.Length);
                 if (count == 0) throw new InvalidDataException("这个文件是空的，无法预览。");
@@ -129,11 +142,14 @@ namespace Suye
                 {
                     cancellation.ThrowIfCancellationRequested();
                     output.Write(buf, 0, count);
+                    sha.TransformBlock(buf, 0, count, buf, 0);
                 } while ((count = input.Read(buf, 0, buf.Length)) != 0);
+                sha.TransformFinalBlock(buf, 0, 0);
+                return BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
             }
         }
 
-        static bool ValidPdf(string path)
+        internal static bool ValidPdf(string path)
         {
             if (!File.Exists(path)) return false;
             using (var file = File.OpenRead(path))

@@ -185,9 +185,16 @@ function safeSheet(text) {
   return rules.join('\n');
 }
 
-function cleanBody(wrapper, local) {
+async function cleanBody(wrapper, local, signal) {
   const allowed = /^(?:class|style|colspan|rowspan|lang|width|height|viewBox|d|x|y|cx|cy|r|x1|x2|y1|y2|rx|ry|points|transform)$/;
+  let checkpoint = performance.now(), count = 0;
   for (const el of wrapper.querySelectorAll('*')) {
+    // Yield while the DOM is still inert; never expose half-cleaned content.
+    if (++count % 512 === 0 && performance.now() - checkpoint > 16) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      signal?.throwIfAborted();
+      checkpoint = performance.now();
+    }
     if (el.localName === 'style') { el.remove(); continue; }
     for (const attr of [...el.attributes]) {
       if (allowed.test(attr.name)) continue;
@@ -217,7 +224,7 @@ const appearance = `
   .docx span { white-space:pre-wrap; overflow-wrap:break-word }
   .docx a { color:inherit; text-decoration:inherit }
   .docx img { max-width:100%; }
-  ::selection { background:#a6dcca; }
+  ::selection { background:#c7dcff; }
   ::highlight(hit) { background:#ffe599; color:#352c14 }
   ::highlight(current) { background:#ffb964; color:#261900 }
   @media print {
@@ -227,7 +234,74 @@ const appearance = `
   }
 `;
 
-export async function mountWord(container, bytes, ext) {
+function attachWord(container, root, wrapper, release) {
+  const pageNodes = Array.from(wrapper.querySelectorAll(':scope > section.docx'));
+  if (!pageNodes.length) throw corrupt();
+  let scale = 1, current = 1, frame = null, closed = false, jumpTop = null;
+  function select(page) {
+    if (current === page) return;
+    current = page;
+    api.onPage?.(page);
+  }
+  function locate() {
+    frame = null;
+    if (closed || !container.clientHeight) return;
+    // The last few small pages can share a clamped scroll position. Preserve
+    // an explicit jump until the reader actually scrolls away from it.
+    if (jumpTop !== null && Math.abs(jumpTop - container.scrollTop) < 1) return;
+    jumpTop = null;
+    if (container.scrollTop < 1) return select(1);
+    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 1)
+      return select(pageNodes.length);
+    const y = container.getBoundingClientRect().top + container.clientHeight * .42;
+    let lo = 0, hi = pageNodes.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (pageNodes[mid].getBoundingClientRect().bottom < y) lo = mid + 1;
+      else hi = mid;
+    }
+    select(lo + 1);
+  }
+  function onScroll() {
+    if (frame === null && !closed) frame = requestAnimationFrame(locate);
+  }
+  const api = {
+    root, pageNodes, pages:pageNodes.length, onPage:null,
+    go(value) {
+      if (closed) return;
+      const n = Math.min(pageNodes.length, Math.max(1, Math.round(Number(value) || 1)));
+      const target = pageNodes[n - 1];
+      container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top - 16;
+      jumpTop = container.scrollTop;
+      select(n);
+    },
+    zoom(percent) {
+      const next = Math.min(5, Math.max(.25, Number(percent) / 100 || 1));
+      if (closed || next === scale) return;
+      const top = container.scrollTop, left = container.scrollLeft, factor = next / scale;
+      root.style.zoom = next;
+      scale = next;
+      if (jumpTop !== null && Math.abs(jumpTop - top) < 1) api.go(current);
+      else container.scrollTop = top * factor;
+      container.scrollLeft = left * factor;
+    },
+    dispose() {
+      if (closed) return;
+      closed = true;
+      cancelAnimationFrame(frame);
+      container.removeEventListener('scroll', onScroll);
+      api.onPage = null;
+      pageNodes.length = 0;
+      root.replaceChildren();
+      release();
+    }
+  };
+  container.addEventListener('scroll', onScroll, {passive:true});
+  return api;
+}
+
+export async function mountWord(container, bytes, ext, signal) {
+  signal?.throwIfAborted();
   if (!/^(?:docx|docm|dotx|dotm)$/i.test(ext)) throw new WordError('此文件不支持快速预览。请尝试版式预览。');
   const urls = new Map();
   const host = document.createElement('div');
@@ -240,12 +314,14 @@ export async function mountWord(container, bytes, ext) {
   try {
     const {archive, media} = prepare(bytes);
     const {parseAsync, renderDocument} = await import('docx-preview');
+    signal?.throwIfAborted();
     const options = {
       inWrapper:true, className:'docx', breakPages:true, ignoreLastRenderedPageBreak:false,
       ignoreFonts:true, renderAltChunks:false, renderChanges:false, renderComments:false,
       experimental:false, h:inertRenderer()
     };
     const doc = await parseAsync(archive, options);
+    signal?.throwIfAborted();
     if (!doc.documentPart?.body) throw corrupt();
     doc.documentPart.body.props ??= {};
     doc.documentPart.rels ??= [];
@@ -262,9 +338,11 @@ export async function mountWord(container, bytes, ext) {
       return url;
     };
     const nodes = await renderDocument(doc, options);
+    signal?.throwIfAborted();
     const wrapper = nodes.find(n => n.classList?.contains('docx-wrapper'));
     if (!wrapper) throw corrupt();
-    cleanBody(wrapper, new Set(urls.values()));
+    await cleanBody(wrapper, new Set(urls.values()), signal);
+    signal?.throwIfAborted();
     if (!wrapper.textContent.trim() && !wrapper.querySelector('img,svg image,table'))
       throw new WordError('快速预览没有找到可显示的内容。请尝试版式预览。');
     const shadow = host.attachShadow({mode:'open'});
@@ -275,22 +353,10 @@ export async function mountWord(container, bytes, ext) {
     root.append(wrapper);
     shadow.append(style, root);
     container.append(host);
-    let scale = 1;
-    return {
-      root, pages:wrapper.querySelectorAll(':scope > section.docx').length,
-      zoom(percent) {
-        const next = Math.min(5, Math.max(.25, Number(percent) / 100 || 1));
-        if (next === scale) return;
-        const top = container.scrollTop, left = container.scrollLeft;
-        root.style.zoom = next;
-        container.scrollTop = top * next / scale;
-        container.scrollLeft = left * next / scale;
-        scale = next;
-      },
-      dispose
-    };
+    return attachWord(container, root, wrapper, dispose);
   } catch (e) {
     dispose();
+    signal?.throwIfAborted();
     if (e instanceof WordError) throw e;
     throw new WordError('未能生成 Word 快速预览。请尝试提取正文或切换版式预览。');
   }
